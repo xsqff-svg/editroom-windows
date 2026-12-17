@@ -69,3 +69,10 @@
   验证：4.25/4.5/4.75s 采样确认 wipe 硬边从右往左扫过；1.5s 帧目视确认标题与竖屏素材居中；4.5s 帧目视确认左=真实昏暗室内、右=彩条测试图（转场中态）；整片 ebur128 = -16.2 LUFS。
 - 期间发现并修：`move_clip` 省略 `start` 时 `Number(undefined)-clip.start = NaN` 会把 clip.start 写成 NaN（get_project 显示 null）→ renderer `case 'move_clip'` 改为缺省取当前 clip.start；已重新打包并重装。
 - 已知未实测评测项：`tag_media` 默认端点（本机 llama-server `http://127.0.0.1:8080/v1`）当日因 ComfyUI 任务长期占满 3070 显存/队列 busy 无法启动，测试临时把 `%APPDATA%\editroom-windows\settings.json` 的 vision 配置指到 opencode-go `qwen3.8-flash`（带 `visionHeaders: x-opencode-session`）。要改回本地：把 `visionBaseUrl` 改回 `http://127.0.0.1:8080/v1`、清空 `visionModel/visionApiKey/visionHeaders`，并先启 `Desktop\start-llm.bat`。
+
+## 产品展示片（2026-12-17）
+
+- 素材：`G:	ela\output` 的 H3 测试片（spell_v14 10.1s / fight_v56 · fight_v46 · fight_v42 各 5.17s，1280×736@24 带音轨）。
+- 通过安装版 `D:\Editroom\Editroom.exe` 的 MCP 接口自动剪辑导出 3 条展示片：`magic-demo/showcase/showcase_spell.mp4`（10.125s）、`showcase_fight.mp4`（14.375s）、`showcase_all.mp4`（19.208s）；web 版 `*_web.mp4`（CRF24）与海报 `poster_*.jpg`；过程与命令见 `magic-demo/showcase/README.md`。
+- 验收：frame 目检标题/转场硬边/叠化正常，ebur128：spell −17.4、fight −16.0、all −16.6 LUFS。
+- 开源发布：GitHub `xsqff-svg/editroom-windows`、Gitee `aineil/editroom-windows`；安装包与演示片放 aineil.top `/downloads/` 并在首页 03 视频工具链给出下载入口。

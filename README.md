@@ -4,6 +4,9 @@
 
 面向 Windows 平台的轻量级开源非线性视频剪辑软件，基于 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT 开源协议）复刻实现。
 
+> **本仓库是 AINeil 维护的增强分支（fork 自 [liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows)，MIT）**
+> 在 Windows 版基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **44**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离）、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+
 ---
 
 ## 项目简介与初衷
@@ -21,9 +24,15 @@
 
 ### 1. 下载安装（推荐）
 
-前往本仓库的 [**GitHub Releases**](https://github.com/liyujinyu/Editroom-Windows/releases/latest) 下载安装程序：
+下载安装程序 **`Editroom-Windows-Setup-1.0.0.exe`**（约 94 MB，标准 Windows 安装向导，支持自定义安装目录，自动创建桌面与开始菜单快捷方式）：
 
-- **`Editroom-Windows-Setup-1.0.0.exe`**：标准 Windows 安装向导（支持自定义安装目录，自动创建桌面与开始菜单快捷方式）。
+| 渠道 | 地址 |
+| :--- | :--- |
+| 官网直链（免费） | <https://aineil.top/downloads/Editroom-Windows-Setup-1.0.0.exe> |
+| GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
+| 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
+
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`）：`55c062fe59cf394e71830566f4f36b4c91be1417421e730071865f0bb4b1502d`
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -46,10 +55,10 @@
 | **调色与 LUT** | 8 款内置 Look、`.cube` 3D LUT 导入、5 项基础滑块、3 路色轮 | ✅ | ✅ | 统一烘焙为 `32³` 3D LUT，WebGL2 预览与 FFmpeg 导出像素对齐 |
 | **音频与导出** | 立体声 VU 电平表、波形图、多画幅(`16:9`/`9:16`/`1:1`/`4:5`)、`-14/-16/-23 LUFS` | ✅ | ✅ | 自动探测 `NVENC` / `AMF` / `QSV` 硬件加速或 `libx264` |
 | **节拍与字幕** | Spectral-flux 节拍/BPM 网格吸附、Whisper 本地转字幕 + `.srt/.vtt` | ✅ | ✅ | 支持 Python `faster-whisper`/`openai-whisper` 或 `whisper-cli.exe` |
-| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 40 个工具，支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
+| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **44** 个工具（含画面打标、EQ、响度均衡、人声分离），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
 | **多语言 UI** | 简体中文 / English 实时切换 | ❌（仅英文） | ✅ | 默认简体中文，针对 Windows 交互优化 |
 | **打包分发** | Windows 安装向导与便携目录构建 | DMG (Mac) | ✅ | NSIS 安装包 (`electron-builder`) |
-| **Roadmap** | 本地 Apple Intelligence Magic 浮窗、FCPXML 导出、遮罩/绿幕抠像/人声分离、关键帧推拉镜头 | ✅ | ⏳ 规划中 | Windows 版后续版本逐步补齐 |
+| **Roadmap** | 本地 Apple Intelligence Magic 浮窗、FCPXML 导出、遮罩/绿幕抠像、关键帧推拉镜头 | ✅ | ⏳ 规划中 | 人声分离已在 AINeil 增强分支落地（Demucs）；其余逐步补齐 |
 
 ---
 
@@ -174,3 +183,30 @@ Editroom-Windows/
 - Both the original macOS reference (`macos/`) and the full Windows implementation (`windows/`) are included in this repository.
 - Features multi-track timeline editing, real-time 32³ 3D LUT color grading (`.cube` + 8 built-in looks), speed ramps, beat detection & beat-snap, Whisper / SRT captions, loudness-normalized FFmpeg export (`-14` / `-16` / `-23` LUFS), bilingual UI (`简体中文` default / `English`), and a built-in **40-tool MCP Server** (`http://127.0.0.1:47920/mcp` and `ELECTRON_RUN_AS_NODE=1` stdio bridge).
 - Download the installer from [Releases](https://github.com/liyujinyu/Editroom-Windows/releases/latest) or build from source in `windows/`.
+
+---
+
+## 演示片（AI 自动剪辑，全部由 Editroom MCP 驱动）
+
+素材为 MiniMax-H3 生成的测试片段（`G:	ela\output`），剪辑指令由 AI 通过 Editroom 内置 MCP 下发——时间线、转场、标题、EQ、响度均衡、导出全部自动完成，没有手工拖时间线。
+
+| 片子 | 时长 | 内容 | 文件 |
+| :--- | :---: | :--- | :--- |
+| 综合演示 | 19.2s | 竹林仙侠开场 → wipe 转场 → 武侠对决 → dissolve → 片尾 | [`magic-demo/showcase/showcase_all_web.mp4`](./magic-demo/showcase/showcase_all_web.mp4) |
+| 竹林仙侠 | 10.1s | 单段素材 + 轻微对比/饱和 + 标题 + 响度均衡 | [`magic-demo/showcase/showcase_spell_web.mp4`](./magic-demo/showcase/showcase_spell_web.mp4) |
+| 武侠对决 | 14.4s | 三段素材、wipe + dissolve 转场、首尾双标题 | [`magic-demo/showcase/showcase_fight_web.mp4`](./magic-demo/showcase/showcase_fight_web.mp4) |
+
+![综合演示海报](./magic-demo/showcase/poster_all.jpg)
+
+### 本分支新增 MCP 工具速查
+
+| 工具 | 作用 | 例子 |
+| :--- | :--- | :--- |
+| `tag_media` | 用视觉模型（本地 llama-server 或任意 OpenAI 兼容端点）给图片/视频打 15–30 个中英内容标签，写入素材 `contentTags` | `tag_media {"force":true}` |
+| `search_media` | 按文件名 + 备注 + **画面内容标签**搜索素材 | `search_media {"shows":"竹林"}` |
+| `set_eq` | clip 级 3 段 EQ（110Hz / 1kHz / 8kHz，含 `clearerVoice` / `backgroundMusic` 预设），预览与导出一致 | `set_eq {"clip_id":"…","preset":"clearerVoice"}` |
+| `even_audio_levels` | 逐音频 clip 测 EBU R128 LUFS 并补 gain 到目标值 | `even_audio_levels {"target_lufs":-16}` |
+| `separate_vocals` | Demucs (`htdemucs`) 人声/伴奏分离，产物自动入库 | `separate_vocals {"asset_id":"…"}` |
+
+完整 44 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
+
