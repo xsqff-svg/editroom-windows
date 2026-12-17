@@ -4,7 +4,13 @@
 
 面向 Windows 平台的轻量级开源非线性视频剪辑软件，基于 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT 开源协议）复刻实现。
 
-> **本仓库是 AINeil 维护的增强分支（fork 自 [liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows)，MIT）**
+> **代码来处与许可（Provenance & License）**  
+> 本仓库是 **AINeil 维护的增强分支（fork）**，采用 **MIT** 协议，并完整保留上游版权声明：  
+> 1. 原版 macOS：[robbietilton/Editroom](https://github.com/robbietilton/Editroom) — MIT，© 2026 Wonder Assembly LLC  
+> 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
+> 3. 本仓库（fork 自 2）：[Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors  
+>
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **44**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离）、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 > 在 Windows 版基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **44**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离）、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
@@ -156,8 +162,12 @@ Editroom-Windows/
 
 ## 引用与致谢
 
-- 原版 macOS 项目：Robbie Tilton — [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT License）
-- 媒体处理底层：[FFmpeg](https://ffmpeg.org/)（LGPL 2.1+ / GPL）
+- 原版 macOS 项目：Robbie Tilton — [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT License，© 2026 Wonder Assembly LLC）
+- Windows 版上游：liyujinyu — [liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows)（MIT License，© 2026 liyujinyu & Contributors）—— 本仓库 fork 自该项目
+- 本分支：AINeil contributors（MIT License）— [Gitee](https://gitee.com/aineil/editroom-windows) / [GitHub](https://github.com/xsqff-svg/editroom-windows)
+- 媒体处理底层：[FFmpeg](https://ffmpeg.org/)（LGPL 2.1+ / GPL，**外部系统依赖，不随安装包分发**）
+- 音频分离：[Demucs](https://github.com/facebookresearch/demucs)（MIT，外部 Python 环境调用，不随安装包分发）
+- 其余 npm 依赖（Electron / React / TypeScript / FFmpeg-free 等）遵循各自 LICENSE，见 `windows/node_modules/*/LICENSE`
 
 如果你在项目、文章、视频或二次开发中使用、引用或派生了本仓库，请按以下格式保留致谢与来源链接：
 
@@ -171,8 +181,20 @@ Editroom-Windows/
 }
 ```
 
-或在文字说明中标注：
-> 基于开源项目 [Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows)（复刻自 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)，MIT 协议）。
+本分支引用：
+
+```bibtex
+@software{editroom_windows_ai_2026,
+  title  = {Editroom for Windows (AI 自动剪辑增强分支)},
+  author = {AINeil contributors},
+  url    = {https://gitee.com/aineil/editroom-windows},
+  note   = {Fork of liyujinyu/Editroom-Windows, Windows port of robbietilton/Editroom; MIT License},
+  year   = {2026}
+}
+```
+
+或在文字说明中标注（逐级保留来源）：
+> 基于开源项目 [Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows)（复刻自 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)，MIT 协议）的 AINeil 增强分支，MIT 协议。
 
 ---
 
@@ -181,8 +203,10 @@ Editroom-Windows/
 **Editroom for Windows** is an open-source Windows port of [robbietilton/Editroom](https://github.com/robbietilton/Editroom) (MIT), built with **Electron, React, TypeScript, WebGL2, and FFmpeg**.
 
 - Both the original macOS reference (`macos/`) and the full Windows implementation (`windows/`) are included in this repository.
-- Features multi-track timeline editing, real-time 32³ 3D LUT color grading (`.cube` + 8 built-in looks), speed ramps, beat detection & beat-snap, Whisper / SRT captions, loudness-normalized FFmpeg export (`-14` / `-16` / `-23` LUFS), bilingual UI (`简体中文` default / `English`), and a built-in **40-tool MCP Server** (`http://127.0.0.1:47920/mcp` and `ELECTRON_RUN_AS_NODE=1` stdio bridge).
-- Download the installer from [Releases](https://github.com/liyujinyu/Editroom-Windows/releases/latest) or build from source in `windows/`.
+- Features multi-track timeline editing, real-time 32³ 3D LUT color grading (`.cube` + 8 built-in looks), speed ramps, beat detection & beat-snap, Whisper / SRT captions, loudness-normalized FFmpeg export (`-14` / `-16` / `-23` LUFS), bilingual UI (`简体中文` default / `English`), and a built-in **44-tool MCP Server** (`http://127.0.0.1:47920/mcp` and `ELECTRON_RUN_AS_NODE=1` stdio bridge).
+- AINeil fork additions: vision content tagging (`tag_media`), content search, 3-band clip EQ (`set_eq`), EBU R128 loudness balancing (`even_audio_levels`), Demucs vocal separation (`separate_vocals`), dependency doctor, and AI-edited demo reels.
+- Provenance: original macOS [robbietilton/Editroom](https://github.com/robbietilton/Editroom) (MIT) → Windows port [liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) (MIT) → this fork (MIT).
+- Download the installer from [aineil.top](https://aineil.top/downloads/Editroom-Windows-Setup-1.0.0.exe) / [Gitee Releases](https://gitee.com/aineil/editroom-windows/releases) or build from source in `windows/`.
 
 ---
 
