@@ -52,13 +52,14 @@ function def(
 export const MCP_INSTRUCTIONS =
   'Editroom is a video editor. Times are in seconds. Video tracks are V1, V2, ... (V1 is bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... ' +
   'A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. Placing, moving or trimming over another clip on the same track overwrites what is underneath. ' +
-  'Start with get_project and list_media; analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
+  'Start with get_project and list_media; list_fonts lists available title fonts (system + imported); analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
   'Each edit creates one undo step and can be undone with history.';
 
 export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
   def('get_project', 'Get project', 'The sequence (size, fps, length), tracks, markers, in/out, captions, and every clip.', {}, [], true),
   def('list_media', 'List media', 'Everything in the media library: id, name, kind, duration, size, fps, notes, beats BPM, and transcript status.', {}, [], true),
   def('list_looks', 'List looks', 'The built-in color looks for set_grade.', {}, [], true),
+  def('list_fonts', 'List fonts', 'Font families available for titles: installed system fonts and imported custom fonts (family + name).', {}, [], true),
   def('import_media', 'Import media', 'Adds files to the media library.', {
     paths: { type: 'array', items: { type: 'string' }, description: 'Absolute Windows file paths.' },
   }, ['paths']),
@@ -102,6 +103,8 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     start: num('Timeline start (default 0).'),
     duration: num('Duration in seconds (default 3).'),
     track: str('Target video track (default: free track above V1).'),
+    font: str('Font family name (system or imported; see list_fonts, default Segoe UI).'),
+    italic: bool('Italic style (default false).'),
   }, ['text']),
   def('add_solid', 'Add solid', 'Adds a solid color clip.', {
     color: str('Hex color like #000000.'),
@@ -202,14 +205,24 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     y: num('Vertical offset fraction (-5..5).'),
     reset: bool('Reset transform to identity.'),
   }, ['clip_id']),
-  def('set_title_style', 'Set title style', 'Updates text, font, size, color, or position of a title clip.', {
+  def('set_title_style', 'Set title style', 'Updates text, font, size, color, position, bold/italic, outline or shadow of a title clip.', {
     clip_id: str('Title clip id.'),
     text: str('New title words.'),
+    font: str('Font family name (system or imported; see list_fonts).'),
     size: num('Font size relative to 1080p.'),
     color: str('Hex color like #FFFFFF.'),
     x: num('0..1 horizontal position.'),
     y: num('0..1 vertical position.'),
     bold: bool('Bold weight.'),
+    italic: bool('Italic style.'),
+    outline_on: bool('Enable/disable text outline.'),
+    outline_color: str('Outline hex color like #000000.'),
+    outline_width: num('Outline width relative to 1080p (1..24).'),
+    shadow_on: bool('Enable/disable text shadow.'),
+    shadow_color: str('Shadow hex color like #000000.'),
+    shadow_opacity: num('Shadow opacity 0..1.'),
+    shadow_blur: num('Shadow blur radius relative to 1080p.'),
+    shadow_distance: num('Shadow vertical distance relative to 1080p.'),
   }, ['clip_id']),
   def('set_solid_color', 'Set solid color', 'Changes a solid clip color.', {
     clip_id: str('Solid clip id.'),

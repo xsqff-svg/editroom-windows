@@ -14,6 +14,7 @@ import { useEditorStore } from '../store/editorStore';
 import { projectDuration } from '../shared/timelineOps';
 import { formatTimecode, parseTimecode } from '../shared/shortcuts';
 import { useI18n } from '../shared/i18n';
+import { loadAllCustomFonts } from '../shared/fonts';
 
 export const compositorSingleton = new WebGLCompositor();
 
@@ -44,6 +45,11 @@ export const PreviewView: React.FC = () => {
     if (glCanvasRef.current) {
       compositorSingleton.init(glCanvasRef.current);
     }
+  }, []);
+
+  // Load imported custom fonts into the document once so 2D-canvas title rendering can use them.
+  useEffect(() => {
+    loadAllCustomFonts().catch(() => undefined);
   }, []);
 
   // Fit the preview stage while preserving the project aspect ratio. Using a single

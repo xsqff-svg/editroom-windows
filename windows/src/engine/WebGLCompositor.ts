@@ -518,29 +518,35 @@ export class WebGLCompositor {
         ctx.globalAlpha = alpha;
         const ts = clip.text;
         const pxSize = Math.max(10, ts.size * scale);
-        ctx.font = `${ts.bold ? '700' : '400'} ${pxSize}px "${ts.fontName || 'Segoe UI'}", sans-serif`;
+        ctx.font = `${ts.italic ? 'italic ' : ''}${ts.bold ? '700' : '400'} ${pxSize}px "${ts.fontName || 'Segoe UI'}", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-
-        if (ts.shadow?.on) {
-          ctx.shadowColor = `rgba(${Math.round(ts.shadow.color.r * 255)},${Math.round(ts.shadow.color.g * 255)},${Math.round(ts.shadow.color.b * 255)},${ts.shadow.opacity})`;
-          ctx.shadowBlur = ts.shadow.blur * scale;
-          ctx.shadowOffsetY = ts.shadow.distance * scale;
-        }
 
         const lines = (ts.string || '').split('\n');
         const lineHeight = pxSize * 1.22;
         const baseY = ts.y * h - ((lines.length - 1) * lineHeight) / 2;
         const cx = ts.x * w;
+        const fillStyle = `rgba(${Math.round(ts.color.r * 255)},${Math.round(ts.color.g * 255)},${Math.round(ts.color.b * 255)},${ts.color.a})`;
 
         lines.forEach((line, idx) => {
           const ly = baseY + idx * lineHeight;
+          if (ts.shadow?.on) {
+            // Single drop shadow behind the glyph (matches ASS shadow layer); reset before stroke/fill.
+            ctx.shadowColor = `rgba(${Math.round(ts.shadow.color.r * 255)},${Math.round(ts.shadow.color.g * 255)},${Math.round(ts.shadow.color.b * 255)},${ts.shadow.opacity})`;
+            ctx.shadowBlur = ts.shadow.blur * scale;
+            ctx.shadowOffsetY = ts.shadow.distance * scale;
+            ctx.fillStyle = fillStyle;
+            ctx.fillText(line, cx, ly);
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+          }
           if (ts.outline?.on && ts.outline.width > 0) {
             ctx.lineWidth = ts.outline.width * scale;
             ctx.strokeStyle = `rgba(${Math.round(ts.outline.color.r * 255)},${Math.round(ts.outline.color.g * 255)},${Math.round(ts.outline.color.b * 255)},${ts.outline.color.a})`;
             ctx.strokeText(line, cx, ly);
           }
-          ctx.fillStyle = `rgba(${Math.round(ts.color.r * 255)},${Math.round(ts.color.g * 255)},${Math.round(ts.color.b * 255)},${ts.color.a})`;
+          ctx.fillStyle = fillStyle;
           ctx.fillText(line, cx, ly);
         });
         ctx.restore();

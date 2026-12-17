@@ -177,6 +177,208 @@ if (process.argv.includes('--mcp')) {
     return map[ext] || 'application/octet-stream';
   }
 
+  // ── Fonts: system family list (registry) + imported custom fonts (userData/fonts) ──
+  function getFontsDir(): string {
+    const dir = path.join(app.getPath('userData'), 'fonts');
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  /** Minimal SFNT name-table reader: returns the family name of a .ttf/.otf file. */
+  function parseFontFamilyName(buf: Buffer): string | null {
+    try {
+      if (buf.length < 12) return null;
+      const sfnt = buf.toString('ascii', 0, 4);
+      if (sfnt !== '\u0000\u0001\u0000\u0000' && sfnt !== 'OTTO' && sfnt !== 'true') return null;
+      const numTables = buf.readUInt16BE(4);
+      let nameOff = -1;
+      for (let i = 0; i < numTables; i++) {
+        const rec = 12 + i * 16;
+        if (rec + 16 > buf.length) break;
+        if (buf.toString('ascii', rec, rec + 4) === 'name') {
+          nameOff = buf.readUInt32BE(rec + 8);
+          break;
+        }
+      }
+      if (nameOff < 0 || nameOff + 6 > buf.length) return null;
+      const count = buf.readUInt16BE(nameOff + 2);
+      const stringOffset = buf.readUInt16BE(nameOff + 4);
+      let best: { score: number; val: string } | null = null;
+      for (let i = 0; i < count; i++) {
+        const rec = nameOff + 6 + i * 12;
+        if (rec + 12 > buf.length) break;
+        const platformID = buf.readUInt16BE(rec);
+        const languageID = buf.readUInt16BE(rec + 4);
+        const nameID = buf.readUInt16BE(rec + 6);
+        const len = buf.readUInt16BE(rec + 8);
+        const off = buf.readUInt16BE(rec + 10);
+        if ((nameID !== 1 && nameID !== 4 && nameID !== 16) || !len) continue;
+        const start = nameOff + stringOffset + off;
+        if (start + len > buf.length) continue;
+        let val = '';
+        if (platformID === 0 || platformID === 3) {
+          const even = len - (len % 2);
+          const b = Buffer.from(buf.subarray(start, start + even));
+          b.swap16();
+          val = b.toString('utf16le').trim();
+        } else if (platformID === 1) {
+          val = buf.toString('latin1', start, start + len).trim();
+        }
+        val = val.replace(/\u0000/g, '').trim();
+        if (!val) continue;
+        let score = 0;
+        if (nameID === 1 || nameID === 16) score += 10;
+        if (nameID === 16) score += 2;
+        if (platformID === 3) score += 5;
+        if (languageID === 0x409) score += 5;
+        if (!best || score > best.score) best = { score, val };
+      }
+      return best ? best.val : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function listCustomFonts(): Array<{ family: string; file: string; name: string }> {
+    const dir = getFontsDir();
+    const out: Array<{ family: string; file: string; name: string }> = [];
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        if (!/\.(ttf|otf)$/i.test(name)) continue;
+        const file = path.join(dir, name);
+        try {
+          const family = parseFontFamilyName(fs.readFileSync(file)) || path.basename(name, path.extname(name));
+          out.push({ family, file, name });
+        } catch {
+          /* skip unreadable font file */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    out.sort((a, b) => a.family.localeCompare(b.family, 'en', { sensitivity: 'base' }));
+    return out;
+  }
+
+  let systemFontsCache: string[] | null = null;
+  async function listSystemFonts(): Promise<string[]> {
+    if (systemFontsCache) return systemFontsCache;
+    const preferred = [
+      'Segoe UI',
+      'Microsoft YaHei',
+      'Microsoft YaHei UI',
+      'SimSun',
+      'NSimSun',
+      'SimHei',
+      'KaiTi',
+      'FangSong',
+      'DengXian',
+      'Microsoft JhengHei',
+      'STXingkai',
+      'STKaiti',
+      'STSong',
+      'LiSu',
+      'YouYuan',
+      'Arial',
+      'Calibri',
+      'Times New Roman',
+      'Georgia',
+      'Verdana',
+      'Tahoma',
+      'Consolas',
+      'Courier New',
+      'Impact',
+      'Segoe UI Symbol',
+      'Arial Black',
+      'Trebuchet MS',
+      'Comic Sans MS',
+    ];
+    const found = new Set<string>();
+    const styleTokens = [
+      'Bold Italic',
+      'Bold Oblique',
+      'Semi Bold',
+      'SemiBold',
+      'Demibold',
+      'Demi Bold',
+      'Extra Light',
+      'ExtraLight',
+      'Ultra Light',
+      'UltraLight',
+      'Extra Bold',
+      'ExtraBold',
+      'Ultra Bold',
+      'UltraBold',
+      'Regular',
+      'Italic',
+      'Oblique',
+      'Bold',
+      'Light',
+      'Medium',
+      'Semibold',
+      'Black',
+      'Heavy',
+      'Thin',
+      'Book',
+      'Condensed',
+      'Narrow',
+    ];
+    const stripStyles = (name: string): string => {
+      let s = name.trim();
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const tok of styleTokens) {
+          const re = new RegExp(`(?:\\s|_)${tok.replace(/\s+/g, '\\s+')}$`, 'i');
+          if (re.test(s)) {
+            s = s.replace(re, '').trim();
+            changed = true;
+          }
+        }
+      }
+      return s;
+    };
+    const regKeys = [
+      'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',
+      'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',
+    ];
+    const execFileP = promisify(execFile) as any;
+    for (const key of regKeys) {
+      try {
+        const { stdout } = await execFileP('reg', ['query', key], {
+          encoding: 'utf8',
+          windowsHide: true,
+          maxBuffer: 16 * 1024 * 1024,
+        });
+        const text = String(stdout || '');
+        for (const line of text.split(/\r?\n/)) {
+          if (!/REG_SZ/i.test(line)) continue;
+          const rawName = line.split(/REG_SZ/i)[0].trim();
+          if (!rawName || rawName.startsWith('@')) continue;
+          const noParen = rawName.replace(/\s*\([^()]*\)\s*$/, '').trim();
+          for (const part of noParen.split(/\s*&\s*/)) {
+            const fam = stripStyles(part);
+            if (fam && fam.length >= 2 && fam.length <= 64 && !/^[0-9]+$/.test(fam)) found.add(fam);
+          }
+        }
+      } catch {
+        /* registry key missing or reg.exe unavailable */
+      }
+    }
+    // Curated common fallbacks (union, so a parsing miss never leaves the picker empty)
+    for (const p of preferred) found.add(p);
+    const prefRank = new Map(preferred.map((n, i) => [n.toLowerCase(), i]));
+    systemFontsCache = [...found].sort((a, b) => {
+      const ra = prefRank.get(a.toLowerCase());
+      const rb = prefRank.get(b.toLowerCase());
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return a.localeCompare(b, 'en', { sensitivity: 'base' });
+    });
+    return systemFontsCache;
+  }
+
   function registerMediaProtocol(): void {
     protocol.handle('editroom-media', async (request) => {
       try {
@@ -483,7 +685,8 @@ if (process.argv.includes('--mcp')) {
           (percent, stage) => {
             mainWindow?.webContents.send('export:progress', { percent, stage });
           },
-          ff
+          ff,
+          path.join(app.getPath('userData'), 'fonts')
         );
         const res = await runner.promise;
         return [{ type: 'text', text: JSON.stringify(res, null, 2) }];
@@ -650,6 +853,36 @@ if (process.argv.includes('--mcp')) {
     });
     ipcMain.handle('fs:readText', (_, filePath: string) => fs.readFileSync(filePath, 'utf8'));
 
+    ipcMain.handle('fonts:list', async () => ({
+      system: await listSystemFonts(),
+      custom: listCustomFonts(),
+    }));
+    ipcMain.handle('fonts:import', async () => {
+      const res = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Import font file',
+        properties: ['openFile'],
+        filters: [{ name: 'Fonts', extensions: ['ttf', 'otf'] }],
+      });
+      if (res.canceled || !res.filePaths[0]) return null;
+      const src = res.filePaths[0];
+      const buf = fs.readFileSync(src);
+      const family = parseFontFamilyName(buf);
+      if (!family) throw new Error('无法读取字体家族名（仅支持 .ttf / .otf）');
+      const ext = path.extname(src).toLowerCase();
+      const safe = `${family.replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 40) || 'font'}_${Date.now()}${ext}`;
+      const dest = path.join(getFontsDir(), safe);
+      fs.writeFileSync(dest, buf);
+      return { family, file: dest, name: path.basename(src) };
+    });
+    ipcMain.handle('fonts:read', (_, filePath: string) => {
+      const dir = path.resolve(getFontsDir());
+      const full = path.resolve(String(filePath || ''));
+      if (!full.startsWith(dir + path.sep) || !/\.(ttf|otf)$/i.test(full)) {
+        throw new Error('Font file not allowed');
+      }
+      return fs.readFileSync(full);
+    });
+
     ipcMain.handle('media:import', (_, paths: string[]) => importMediaPaths(paths));
     ipcMain.handle('media:ensureProxy', async (_, filePath: string) => {
       try {
@@ -725,7 +958,8 @@ if (process.argv.includes('--mcp')) {
         (percent, stage) => {
           mainWindow?.webContents.send('export:progress', { percent, stage });
         },
-        resolveFFmpeg(s.ffmpegPath, s.ffprobePath)
+        resolveFFmpeg(s.ffmpegPath, s.ffprobePath),
+        path.join(app.getPath('userData'), 'fonts')
       );
       try {
         return await activeExport.promise;

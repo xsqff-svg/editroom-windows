@@ -18,6 +18,9 @@ export interface EditroomBridge {
   chooseExportPath: (defaultName: string) => Promise<string | null>;
   revealInExplorer: (filePath: string) => Promise<void>;
   readTextFile: (filePath: string) => Promise<string>;
+  listFonts: () => Promise<{ system: string[]; custom: Array<{ family: string; file: string; name: string }> }>;
+  importFont: () => Promise<{ family: string; file: string; name: string } | null>;
+  readFontFile: (filePath: string) => Promise<Uint8Array>;
 
   importFiles: (paths: string[]) => Promise<MediaAsset[]>;
   ensureProxy: (filePath: string) => Promise<string | null>;
@@ -61,6 +64,9 @@ const api: EditroomBridge = {
   chooseExportPath: (defaultName) => ipcRenderer.invoke('dialog:chooseExport', defaultName),
   revealInExplorer: (filePath) => ipcRenderer.invoke('shell:reveal', filePath),
   readTextFile: (filePath) => ipcRenderer.invoke('fs:readText', filePath),
+  listFonts: () => ipcRenderer.invoke('fonts:list'),
+  importFont: () => ipcRenderer.invoke('fonts:import'),
+  readFontFile: (filePath) => ipcRenderer.invoke('fonts:read', filePath),
 
   importFiles: (paths) => ipcRenderer.invoke('media:import', paths),
   ensureProxy: (filePath) => ipcRenderer.invoke('media:ensureProxy', filePath),

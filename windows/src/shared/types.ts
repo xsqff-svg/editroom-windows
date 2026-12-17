@@ -39,6 +39,7 @@ export interface TextStyle {
   string: string;
   fontName: string;
   bold: boolean;
+  italic?: boolean;
   size: number; // relative to 1080px tall frame
   color: RGBA;
   x: number; // 0..1
@@ -288,6 +289,7 @@ export function createDefaultTextStyle(str = 'Title'): TextStyle {
     string: str,
     fontName: 'Segoe UI',
     bold: true,
+    italic: false,
     size: 96,
     color: { r: 1, g: 1, b: 1, a: 1 },
     x: 0.5,

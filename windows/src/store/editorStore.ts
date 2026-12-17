@@ -25,7 +25,19 @@ import {
 } from '../shared/types';
 import { applyThemeToDocument } from '../shared/themes';
 import { BUILT_IN_LOOKS } from '../shared/colorMath';
+import { ensureFontFamilyLoaded } from '../shared/fonts';
 import * as ops from '../shared/timelineOps';
+
+function mcpHexToRgba(hex: string): RGBA {
+  const clean = String(hex || '').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  return {
+    r: parseInt(full.slice(0, 2) || '00', 16) / 255,
+    g: parseInt(full.slice(2, 4) || '00', 16) / 255,
+    b: parseInt(full.slice(4, 6) || '00', 16) / 255,
+    a: 1,
+  };
+}
 
 export interface WorkspaceTab {
   id: string;
@@ -702,6 +714,13 @@ export async function handleMcpCommandFromMain(
     }
     case 'list_looks':
       return BUILT_IN_LOOKS.map((l) => l.name);
+    case 'list_fonts': {
+      const api = (window as any).editroom;
+      if (api?.listFonts) {
+        return await api.listFonts();
+      }
+      return { system: ['Segoe UI', 'Microsoft YaHei', 'SimSun', 'KaiTi', 'Arial'], custom: [] };
+    }
     case 'note_media': {
       const asset = project.assets.find((a) => a.id === args.asset_id);
       if (!asset) throw new Error('Asset not found.');
@@ -759,7 +778,15 @@ export async function handleMcpCommandFromMain(
         duration: typeof args.duration === 'number' ? args.duration : 3,
         trackID: track?.id,
       });
-      return { added: { id: clip.id, start: clip.start, end: clip.start + clip.duration } };
+      const initial: Partial<TextStyle> = {};
+      if (typeof args.font === 'string' && args.font.trim()) {
+        initial.fontName = args.font.trim();
+        await ensureFontFamilyLoaded(initial.fontName);
+      }
+      if (typeof args.italic === 'boolean') initial.italic = args.italic;
+      if (Object.keys(initial).length > 0) store.setTitleStyle(clip.id, initial);
+      const fresh = useEditorStore.getState().activeProject().clips.find((c) => c.id === clip.id);
+      return { added: { id: clip.id, start: clip.start, end: clip.start + clip.duration, font: fresh?.kind === 'text' ? fresh.text.fontName : clip.text.fontName } };
     }
     case 'add_solid': {
       const hex = String(args.color || '#000000').replace('#', '');
@@ -904,20 +931,74 @@ export async function handleMcpCommandFromMain(
       return { ok: true };
     }
     case 'set_title_style': {
+      const cur = project.clips.find((c) => c.id === args.clip_id);
+      const curText = cur?.kind === 'text' ? cur.text : undefined;
       const patch: Partial<TextStyle> = {};
       if (typeof args.text === 'string') patch.string = args.text;
       if (typeof args.size === 'number') patch.size = args.size;
       if (typeof args.x === 'number') patch.x = args.x;
       if (typeof args.y === 'number') patch.y = args.y;
       if (typeof args.bold === 'boolean') patch.bold = args.bold;
+      if (typeof args.italic === 'boolean') patch.italic = args.italic;
+      const fontArg = typeof args.font === 'string' ? args.font.trim() : typeof args.font_name === 'string' ? args.font_name.trim() : '';
+      if (fontArg) {
+        await ensureFontFamilyLoaded(fontArg);
+        patch.fontName = fontArg;
+      }
       if (typeof args.color === 'string') {
-        const hex = args.color.replace('#', '');
-        patch.color = {
-          r: parseInt(hex.slice(0, 2) || 'ff', 16) / 255,
-          g: parseInt(hex.slice(2, 4) || 'ff', 16) / 255,
-          b: parseInt(hex.slice(4, 6) || 'ff', 16) / 255,
-          a: 1,
+        patch.color = { ...mcpHexToRgba(args.color), a: 1 };
+      }
+      const outlineNested = args.outline && typeof args.outline === 'object' ? args.outline : {};
+      const hasOutline =
+        typeof args.outline_on === 'boolean' ||
+        typeof args.outline_color === 'string' ||
+        typeof args.outline_width === 'number' ||
+        Object.keys(outlineNested).length > 0;
+      if (hasOutline) {
+        const base = curText?.outline ?? { on: false, color: { r: 0, g: 0, b: 0, a: 1 }, width: 6 };
+        const next = { ...base, color: { ...base.color } };
+        const onVal = typeof args.outline_on === 'boolean' ? args.outline_on : outlineNested.on;
+        if (typeof onVal === 'boolean') next.on = onVal;
+        const widthVal = typeof args.outline_width === 'number' ? args.outline_width : outlineNested.width;
+        if (typeof widthVal === 'number') next.width = Math.max(0, Math.min(40, widthVal));
+        const colorVal = typeof args.outline_color === 'string' ? args.outline_color : outlineNested.color;
+        if (typeof colorVal === 'string' && colorVal.trim()) {
+          next.color = mcpHexToRgba(colorVal);
+          if (typeof onVal !== 'boolean' && !next.on) next.on = true;
+        }
+        patch.outline = next;
+      }
+      const shadowNested = args.shadow && typeof args.shadow === 'object' ? args.shadow : {};
+      const hasShadow =
+        typeof args.shadow_on === 'boolean' ||
+        typeof args.shadow_color === 'string' ||
+        typeof args.shadow_opacity === 'number' ||
+        typeof args.shadow_blur === 'number' ||
+        typeof args.shadow_distance === 'number' ||
+        Object.keys(shadowNested).length > 0;
+      if (hasShadow) {
+        const base = curText?.shadow ?? {
+          on: true,
+          color: { r: 0, g: 0, b: 0, a: 1 },
+          opacity: 0.6,
+          blur: 14,
+          distance: 5,
         };
+        const next = { ...base, color: { ...base.color } };
+        const onVal = typeof args.shadow_on === 'boolean' ? args.shadow_on : shadowNested.on;
+        if (typeof onVal === 'boolean') next.on = onVal;
+        const opacityVal = typeof args.shadow_opacity === 'number' ? args.shadow_opacity : shadowNested.opacity;
+        if (typeof opacityVal === 'number') next.opacity = Math.max(0, Math.min(1, opacityVal));
+        const blurVal = typeof args.shadow_blur === 'number' ? args.shadow_blur : shadowNested.blur;
+        if (typeof blurVal === 'number') next.blur = Math.max(0, Math.min(100, blurVal));
+        const distVal = typeof args.shadow_distance === 'number' ? args.shadow_distance : shadowNested.distance;
+        if (typeof distVal === 'number') next.distance = Math.max(-100, Math.min(100, distVal));
+        const colorVal = typeof args.shadow_color === 'string' ? args.shadow_color : shadowNested.color;
+        if (typeof colorVal === 'string' && colorVal.trim()) {
+          next.color = mcpHexToRgba(colorVal);
+          if (typeof onVal !== 'boolean' && !next.on) next.on = true;
+        }
+        patch.shadow = next;
       }
       store.setTitleStyle(args.clip_id, patch);
       return { ok: true };

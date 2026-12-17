@@ -92,3 +92,23 @@
 - **根因**：`PreviewView` 的预览容器用 `aspect-ratio` + `width: 100%` / `max-height: 100%`；窗口变窄后 `max-height` 把高度钳住、宽度仍 100% → 盒子比例失真，内部 canvas 100%×100% 跟着拉伸。
 - **修复**：`stageRef` 上用 `ResizeObserver` 计算 `min((stageW-32)/projW, (stageH-32)/projH)`，用像素写死预览盒子 width/height（`stageBox`），保持 `aspect-ratio` 兜底；CSS 不再用 100%/maxWidth 组合。
 - **验证**：typecheck 通过、vitest 全过；安装版实测 SetWindowPos 1480×900 → 900×1000 → 1600×650 → 760×900 → 1280×860，预览盒子比例恒 1.738–1.740（目标 1280/736=1.739）。
+
+## 标题字体与文字样式（2026-12-18）
+
+**需求**：标题原来只能改文本/字号/位置/加粗/颜色；补全「系统字体选择 + 导入自定义 .ttf/.otf + 斜体/描边/阴影」并同步 MCP。
+
+**实现**：
+- `TextStyle.italic?: boolean`（默认 false）；预览 `WebGLCompositor` ctx.font 加 `italic ` 前缀，阴影改为先画一次带 shadow 的 fill（单一阴影层，避免描边+填充两次投影的彩边），再画描边、再 fill；导出 ASS Style italic flag 第 9 字段 & 已有 outline/shadow 字段继续生效。
+- `electron/main.ts`：`listSystemFonts()` 读 HKLM/HKCU `Fonts` 注册表键（`reg query`）+ 清理 style 后缀 + 常用字体兜底排序（实测 220 族）；`parseFontFamilyName()` 最小 SFNT `name` 表解析（nameID 1/4/16，UTF-16BE）；`listCustomFonts()` 扫 `userData/fonts`；IPC `fonts:list` / `fonts:import`（dialog 选 .ttf/.otf → 复制到 userData/fonts → 返回 family/file/name）/ `fonts:read`（仅允许 fontsDir 内 ttf/otf，防任意文件读）。
+- `preload.ts` 暴露 `listFonts/importFont/readFontFile`；`src/shared/fonts.ts`：catalog 缓存 + `loadCustomFont`（IPC bytes → FontFace → `document.fonts.add`）+ `ensureFontFamilyLoaded`。PreviewView 挂载时 `loadAllCustomFonts()`；InspectorView 文字标题区新增字体 select（系统/导入分组）、导入按钮、斜体 checkbox、描边与阴影控件；i18n 中英 key 补齐。
+- `ffmpeg.ts`：`startExportProject(..., fontsDir)`；有自定义字体文件时 ASS 滤镜追加 `:fontsdir='<userData>/fonts'`（main.ts 两处调用传该目录）。
+- MCP：新增 `list_fonts`（44→45 工具）；`add_title` 加 `font/italic`；`set_title_style` 加 `font/italic/outline_*/shadow_*`（也兼容嵌套 outline/shadow 对象）；`add_title` 返回实际应用的 font。
+- **踩坑**：`document.fonts.check('16px "FAMILY"')` 对不存在的 family 也返回 true（系统 fallback），不能当"已加载"判断——首版因此跳过加载、自定义字体渲染成 sans-serif；改为检查 `[...document.fonts].some(f=>f.family===family)` 后修复。`new FontFace(family, ArrayBuffer)` 需要切出精确 buffer 片段（Uint8Array byteOffset/byteLength）。
+
+**验证（安装版 `D:\Editroom`，新包 94,093,644 B sha256 `61fc9eb0…`）**：
+- typecheck 通过；vitest 8 文件 18 passed；`mcp_smoke.mjs` → tools: 45。
+- `list_fonts` → system 220 + custom `FZXiaoZhuanTi-S13T`（把 `D:\ai-projects\mv\fonts\FZXiaoZhuan.ttf` 放进 `%APPDATA%\editroom-windows\fonts` 模拟导入；family 解析正确）。
+- 重启后无需手动操作，PreviewView 自动 `document.fonts` 注册该字体（status loaded）；`add_title {font,italic}` 返回 font 正确。
+- 1280×736 项目：标题 size 140、italic、outline red #FF3B30 width 8、shadow blue #0044FF opacity .8 blur 16 distance 8 → `get_frame` 目视 = 手写/书法体（非 sans-serif）、斜体、红描边蓝阴影。
+- MCP `export` → 4.0s mp4（126,970 B），ffmpeg 抽帧目视确认导出与预览一致（自定义字体生效，未被替换）；UI 截图确认 Inspector 显示字体下拉（FZXiaoZhuanTi-S13T）、导入字体按钮、斜体、描边/阴影全套控件。
+- 上游 `liyujinyu/Editroom-Windows` 今日无更新：`git fetch origin` 0 commits ahead，远程 API 最新 commit 仍 `247b212`（2026-12-04 initial release），无新 Release。

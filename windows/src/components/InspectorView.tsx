@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Captions, Copy, Eye, EyeOff, RotateCcw, Scissors, Snowflake, Undo2, Upload } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
 import { BUILT_IN_LOOKS } from '../shared/colorMath';
@@ -11,6 +11,7 @@ import {
 } from '../shared/types';
 import { ColorWheel } from './ColorWheel';
 import { I18nKey, useI18n } from '../shared/i18n';
+import { FontCatalog, ensureFontFamilyLoaded, getFontCatalog, invalidateFontCatalog, loadCustomFont } from '../shared/fonts';
 
 const Section: React.FC<{ title: string; right?: React.ReactNode; children: React.ReactNode }> = ({
   title,
@@ -106,12 +107,57 @@ export const InspectorView: React.FC = () => {
 
   const clip = project.clips.find((c) => c.id === selectedIds[0]);
 
+  const [fontCatalog, setFontCatalog] = useState<FontCatalog | null>(null);
+  const [fontMsg, setFontMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (clip?.kind !== 'text') return;
+    let alive = true;
+    getFontCatalog(true)
+      .then((cat) => {
+        if (!alive) return;
+        setFontCatalog(cat);
+        cat.custom.forEach((f) => {
+          void loadCustomFont(f.family, f.file);
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [clip?.kind]);
+
+  const handleImportFont = async () => {
+    if (!clip || clip.kind !== 'text') return;
+    try {
+      const f = await window.editroom?.importFont();
+      if (!f) return;
+      invalidateFontCatalog();
+      const cat = await getFontCatalog(true);
+      setFontCatalog(cat);
+      await loadCustomFont(f.family, f.file);
+      setTitleStyle(clip.id, { fontName: f.family });
+      setFontMsg(`${f.family} · ${f.name}`);
+    } catch (e: any) {
+      setFontMsg(e?.message || 'Font import failed');
+    }
+  };
+
   const handleImportSubtitle = async () => {
     const file = await window.editroom?.openSubtitleDialog();
     if (!file) return;
     const tr = await window.editroom?.parseSubtitlesText(file.content);
     if (tr) importTranscriptCues(tr);
   };
+
+  const textOutline =
+    clip?.kind === 'text'
+      ? clip.text.outline ?? { on: false, color: { r: 0, g: 0, b: 0, a: 1 }, width: 6 }
+      : { on: false, color: { r: 0, g: 0, b: 0, a: 1 }, width: 6 };
+  const textShadow =
+    clip?.kind === 'text'
+      ? clip.text.shadow ?? { on: true, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 0.6, blur: 14, distance: 5 }
+      : { on: true, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 0.6, blur: 14, distance: 5 };
 
   if (!clip) {
     return (
@@ -269,24 +315,173 @@ export const InspectorView: React.FC = () => {
               resize: 'vertical',
             }}
           />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <select
+              value={clip.text.fontName || 'Segoe UI'}
+              onChange={(e) => {
+                const fam = e.target.value;
+                void ensureFontFamilyLoaded(fam);
+                setTitleStyle(clip.id, { fontName: fam });
+              }}
+              title={t('ins.font')}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: 24,
+                background: 'var(--er-field)',
+                color: 'var(--er-text)',
+                border: '1px solid var(--er-stroke)',
+                borderRadius: 6,
+                fontSize: 11.5,
+                padding: '0 6px',
+              }}
+            >
+              {(() => {
+                const cur = clip.text.fontName || 'Segoe UI';
+                const sys = fontCatalog?.system ?? [];
+                const cus = fontCatalog?.custom ?? [];
+                const known = sys.includes(cur) || cus.some((f) => f.family === cur);
+                return (
+                  <>
+                    {!known && <option value={cur}>{cur}</option>}
+                    <optgroup label={t('ins.systemFonts')}>
+                      {sys.map((f) => (
+                        <option key={`sys-${f}`} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {cus.length > 0 && (
+                      <optgroup label={t('ins.customFonts')}>
+                        {cus.map((f) => (
+                          <option key={`cus-${f.file}`} value={f.family}>
+                            {f.family}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </>
+                );
+              })()}
+            </select>
+            <button
+              onClick={handleImportFont}
+              className="er-pill"
+              style={{ height: 24, padding: '0 8px', fontSize: 10.5, flexShrink: 0 }}
+            >
+              {t('ins.importFont')}
+            </button>
+          </div>
+          {fontMsg && (
+            <div style={{ fontSize: 10, color: 'var(--er-text-dim)', wordBreak: 'break-all' }}>{fontMsg}</div>
+          )}
           <SliderRow label={t('ins.size')} value={clip.text.size} min={20} max={260} onChange={(v) => setTitleStyle(clip.id, { size: v })} />
           <SliderRow label={t('ins.xPos')} value={clip.text.x} min={0} max={1} step={0.01} onChange={(v) => setTitleStyle(clip.id, { x: v })} />
           <SliderRow label={t('ins.yPos')} value={clip.text.y} min={0} max={1} step={0.01} onChange={(v) => setTitleStyle(clip.id, { y: v })} />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <input
-                type="checkbox"
-                checked={clip.text.bold}
-                onChange={(e) => setTitleStyle(clip.id, { bold: e.target.checked })}
-              />
-              {t('ins.bold')}
-            </label>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={clip.text.bold}
+                  onChange={(e) => setTitleStyle(clip.id, { bold: e.target.checked })}
+                />
+                {t('ins.bold')}
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(clip.text.italic)}
+                  onChange={(e) => setTitleStyle(clip.id, { italic: e.target.checked })}
+                />
+                {t('ins.italic')}
+              </label>
+            </div>
             <input
               type="color"
               value={rgbaToHex(clip.text.color.r, clip.text.color.g, clip.text.color.b)}
               onChange={(e) => setTitleStyle(clip.id, { color: hexToRgba(e.target.value) })}
               style={{ width: 28, height: 22, border: 'none', background: 'transparent', cursor: 'pointer' }}
             />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={textOutline.on}
+                  onChange={(e) => setTitleStyle(clip.id, { outline: { ...textOutline, on: e.target.checked } })}
+                />
+                {t('ins.outline')}
+              </label>
+              <input
+                type="color"
+                value={rgbaToHex(textOutline.color.r, textOutline.color.g, textOutline.color.b)}
+                onChange={(e) =>
+                  setTitleStyle(clip.id, { outline: { ...textOutline, color: hexToRgba(e.target.value), on: true } })
+                }
+                style={{ width: 28, height: 22, border: 'none', background: 'transparent', cursor: 'pointer' }}
+              />
+            </div>
+            {textOutline.on && (
+              <SliderRow
+                label={t('ins.outlineWidth')}
+                value={textOutline.width}
+                min={1}
+                max={24}
+                step={0.5}
+                onChange={(v) => setTitleStyle(clip.id, { outline: { ...textOutline, width: v } })}
+              />
+            )}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={textShadow.on}
+                  onChange={(e) => setTitleStyle(clip.id, { shadow: { ...textShadow, on: e.target.checked } })}
+                />
+                {t('ins.shadow')}
+              </label>
+              <input
+                type="color"
+                value={rgbaToHex(textShadow.color.r, textShadow.color.g, textShadow.color.b)}
+                onChange={(e) =>
+                  setTitleStyle(clip.id, { shadow: { ...textShadow, color: hexToRgba(e.target.value), on: true } })
+                }
+                style={{ width: 28, height: 22, border: 'none', background: 'transparent', cursor: 'pointer' }}
+              />
+            </div>
+            {textShadow.on && (
+              <>
+                <SliderRow
+                  label={t('ins.shadowOpacity')}
+                  value={textShadow.opacity}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  display={`${Math.round(textShadow.opacity * 100)}%`}
+                  onChange={(v) => setTitleStyle(clip.id, { shadow: { ...textShadow, opacity: v } })}
+                />
+                <SliderRow
+                  label={t('ins.shadowBlur')}
+                  value={textShadow.blur}
+                  min={0}
+                  max={60}
+                  step={1}
+                  onChange={(v) => setTitleStyle(clip.id, { shadow: { ...textShadow, blur: v } })}
+                />
+                <SliderRow
+                  label={t('ins.shadowDistance')}
+                  value={textShadow.distance}
+                  min={0}
+                  max={40}
+                  step={1}
+                  onChange={(v) => setTitleStyle(clip.id, { shadow: { ...textShadow, distance: v } })}
+                />
+              </>
+            )}
           </div>
         </Section>
       )}

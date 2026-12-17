@@ -361,9 +361,10 @@ function generateAssSubtitles(
     const shadowCol = c.text.shadow?.on ? rgbaToAssColor(c.text.shadow.color, c.text.shadow.opacity) : '&HFF000000';
     const shadowD = c.text.shadow?.on ? (c.text.shadow.distance * scale).toFixed(1) : '0';
     const boldFlag = c.text.bold ? -1 : 0;
+    const italicFlag = c.text.italic ? -1 : 0;
 
     lines.push(
-      `Style: ${styleName},${c.text.fontName || 'Segoe UI'},${fontSize},${primary},&H000000FF,${outlineCol},${shadowCol},${boldFlag},0,0,0,100,100,0,0,1,${outlineW},${shadowD},5,10,10,10,1`
+      `Style: ${styleName},${c.text.fontName || 'Segoe UI'},${fontSize},${primary},&H000000FF,${outlineCol},${shadowCol},${boldFlag},${italicFlag},0,0,100,100,0,0,1,${outlineW},${shadowD},5,10,10,10,1`
     );
 
     const s = Math.max(0, c.start - rangeStart);
@@ -428,7 +429,8 @@ export function startExportProject(
   project: Project,
   options: ExportOptions,
   onProgress: (percent: number, stage: string) => void,
-  paths = resolveFFmpeg()
+  paths = resolveFFmpeg(),
+  fontsDir?: string
 ): RunningExport {
   let cancelled = false;
   let activeProc: ReturnType<typeof spawn> | null = null;
@@ -634,7 +636,17 @@ export function startExportProject(
         const assPath = path.join(tmpDir, 'overlays.ass');
         fs.writeFileSync(assPath, assText, 'utf8');
         const subOut = '[v_sub]';
-        filterParts.push(`${currentVideoLabel}ass='${escapeFFmpegFilterPath(assPath)}'${subOut}`);
+        let assOpt = `ass='${escapeFFmpegFilterPath(assPath)}'`;
+        if (fontsDir && fs.existsSync(fontsDir)) {
+          try {
+            if (fs.readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f))) {
+              assOpt += `:fontsdir='${escapeFFmpegFilterPath(fontsDir)}'`;
+            }
+          } catch {
+            /* ignore unreadable font dir */
+          }
+        }
+        filterParts.push(`${currentVideoLabel}${assOpt}${subOut}`);
         currentVideoLabel = subOut;
       }
 
