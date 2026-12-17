@@ -22,3 +22,4 @@ coverage/
 # Large showcase masters stay local; web versions + posters are tracked
 magic-demo/showcase/showcase_*.mp4
 !magic-demo/showcase/showcase_*_web.mp4
+!magic-demo/showcase/showcase_process.mp4
