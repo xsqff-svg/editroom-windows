@@ -93,6 +93,27 @@ export interface SpeedRamp {
   endSpeed: number;
 }
 
+/** Per-clip equalizer (dB). low = low-shelf @110 Hz, mid = peaking @1 kHz, high = high-shelf @8 kHz. */
+export interface ClipEQ {
+  preset?: 'custom' | 'clearerVoice' | 'backgroundMusic';
+  low: number;
+  mid: number;
+  high: number;
+  enabled?: boolean;
+}
+
+export const EQ_PRESETS: Record<string, ClipEQ> = {
+  clearerVoice: { preset: 'clearerVoice', low: -5, mid: 4, high: 3, enabled: true },
+  backgroundMusic: { preset: 'backgroundMusic', low: 2, mid: -3, high: -4, enabled: true },
+};
+
+/** Effective EQ gains in dB (zeros when missing / bypassed). Clamped to ±15 dB. */
+export function eqBands(eq?: ClipEQ | null): { low: number; mid: number; high: number } {
+  if (!eq || eq.enabled === false) return { low: 0, mid: 0, high: 0 };
+  const clamp = (v: number) => (Number.isFinite(v) ? Math.max(-15, Math.min(15, v)) : 0);
+  return { low: clamp(eq.low ?? 0), mid: clamp(eq.mid ?? 0), high: clamp(eq.high ?? 0) };
+}
+
 export interface Clip {
   id: string;
   trackID: string;
@@ -116,6 +137,7 @@ export interface Clip {
   freeze?: boolean;
   reversed?: boolean;
   ramp?: SpeedRamp;
+  eq?: ClipEQ;
   captioned?: boolean;
 }
 
@@ -164,6 +186,8 @@ export interface MediaAsset {
   beats?: BeatAnalysis;
   transcript?: Transcript;
   notes?: string;
+  /** Keywords produced by visual content tagging (see tag_media MCP tool). Searched by search_media(shows=...). */
+  contentTags?: string[];
 }
 
 export type MarkerTint = 'yellow' | 'red' | 'blue' | 'green' | 'purple';
@@ -240,6 +264,11 @@ export interface AppSettings {
   whisperPath: string;
   whisperModel: string;
   whisperLanguage: string;
+  visionBaseUrl?: string;
+  visionModel?: string;
+  visionApiKey?: string;
+  visionHeaders?: Record<string, string>;
+  demucsPython?: string;
   shortcuts: Record<string, string>;
 }
 

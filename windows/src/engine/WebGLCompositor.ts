@@ -1,4 +1,4 @@
-import { Clip, ColorGrade, MediaAsset, Project, clipFadeGain, dbToLinear } from '../shared/types';
+import { Clip, ColorGrade, MediaAsset, Project, clipFadeGain, dbToLinear, eqBands } from '../shared/types';
 import { CubeLUT, GRADE_CUBE_DIMENSION, bakeGradeCube, parseCubeLUT } from '../shared/colorMath';
 import { clipSourceTime } from '../shared/speedRamp';
 
@@ -67,7 +67,14 @@ export class WebGLCompositor {
   private audioCtx: AudioContext | null = null;
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;
-  private audioSources = new Map<string, { source: MediaElementAudioSourceNode; gain: GainNode }>();
+  private audioSources = new Map<
+    string,
+    {
+      source: MediaElementAudioSourceNode;
+      gain: GainNode;
+      filters?: { low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode };
+    }
+  >();
   private meterBufL = new Float32Array(256);
   private meterBufR = new Float32Array(256);
 
@@ -308,7 +315,21 @@ export class WebGLCompositor {
               try {
                 const srcNode = this.audioCtx.createMediaElementSource(slot.el);
                 const gainNode = this.audioCtx.createGain();
-                srcNode.connect(gainNode);
+                // Per-clip EQ chain (low shelf 110 Hz -> peaking 1 kHz -> high shelf 8 kHz)
+                const low = this.audioCtx.createBiquadFilter();
+                low.type = 'lowshelf';
+                low.frequency.value = 110;
+                const mid = this.audioCtx.createBiquadFilter();
+                mid.type = 'peaking';
+                mid.frequency.value = 1000;
+                mid.Q.value = 1;
+                const high = this.audioCtx.createBiquadFilter();
+                high.type = 'highshelf';
+                high.frequency.value = 8000;
+                srcNode.connect(low);
+                low.connect(mid);
+                mid.connect(high);
+                high.connect(gainNode);
                 gainNode.connect(this.audioCtx.destination);
                 if (this.analyserL && this.analyserR) {
                   const sp = this.audioCtx.createChannelSplitter(2);
@@ -316,9 +337,18 @@ export class WebGLCompositor {
                   sp.connect(this.analyserL, 0);
                   sp.connect(this.analyserR, 1);
                 }
-                this.audioSources.set(clip.assetID, { source: srcNode, gain: gainNode });
+                this.audioSources.set(clip.assetID, { source: srcNode, gain: gainNode, filters: { low, mid, high } });
               } catch {
                 // ignore if already connected
+              }
+            }
+            {
+              const es = this.audioSources.get(clip.assetID);
+              if (es?.filters) {
+                const bands = eqBands(clip.eq);
+                es.filters.low.gain.value = bands.low;
+                es.filters.mid.gain.value = bands.mid;
+                es.filters.high.gain.value = bands.high;
               }
             }
             const rate = Math.max(0.25, Math.min(4, clip.speed * Math.abs(playbackRate)));

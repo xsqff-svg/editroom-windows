@@ -52,7 +52,7 @@ function def(
 export const MCP_INSTRUCTIONS =
   'Editroom is a video editor. Times are in seconds. Video tracks are V1, V2, ... (V1 is bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... ' +
   'A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. Placing, moving or trimming over another clip on the same track overwrites what is underneath. ' +
-  'Start with get_project and list_media; analyze_media finds a song\'s beats/BPM; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes and transcripts. ' +
+  'Start with get_project and list_media; analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
   'Each edit creates one undo step and can be undone with history.';
 
 export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
@@ -78,6 +78,11 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     asset_id: str('A library item id.'),
     notes: str('Short description of the clip contents and best moments.'),
   }, ['asset_id', 'notes']),
+  def('tag_media', 'Tag media contents', 'Looks at frames of each video/image asset and stores bilingual content keywords (people, objects, scene, mood) so search_media(shows=...) can find clips by what is visible. Uses the configured vision endpoint (local llama-server by default).', {
+    asset_ids: { type: 'array', items: { type: 'string' }, description: 'Library item ids to tag (default: every video/image asset that has no tags yet).' },
+    force: bool('Re-tag assets that already have content tags (default false).'),
+    frames: { type: 'integer', description: 'Contact-sheet tiles per asset (1..8, default 4).' },
+  }),
   def('get_frame', 'Get frame', 'Renders and returns a PNG frame of the timeline at a given time (default: playhead).', {
     time: num('Timeline time in seconds.'),
   }, [], true),
@@ -168,6 +173,23 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     fade_in: num('Fade in seconds.'),
     fade_out: num('Fade out seconds.'),
   }, ['clip_id']),
+  def('set_eq', 'Set clip equalizer', 'Applies a 3-band EQ to an audio clip: presets clearerVoice / backgroundMusic, or custom low/mid/high gains in dB (-15..15). Bands: low shelf 110 Hz, peak 1 kHz, high shelf 8 kHz. Same bands are applied in preview and export.', {
+    clip_id: str('Audio clip id.'),
+    preset: { type: 'string', enum: ['clearerVoice', 'backgroundMusic', 'custom', 'none'] },
+    low: num('Low band gain dB (-15..15).'),
+    mid: num('Mid band gain dB (-15..15).'),
+    high: num('High band gain dB (-15..15).'),
+    enabled: bool('Bypass/enable the EQ without losing settings.'),
+  }, ['clip_id']),
+  def('even_audio_levels', 'Even out audio levels', 'Measures each audio clip (EBU R128 loudness) and raises/lowers its gain so all clips land on the same target loudness.', {
+    clip_ids: { type: 'array', items: { type: 'string' }, description: 'Audio clip ids (default: every audio clip).' },
+    target_lufs: num('Target integrated loudness in LUFS (default -16).'),
+    apply: bool('false = measure and report only, do not change gain (default true).'),
+  }),
+  def('separate_vocals', 'Separate vocals (Demucs)', 'Runs Demucs (--two-stems vocals) on a library item: imports a vocals-only file and an accompaniment file as new library items (then add_clip them as needed).', {
+    asset_id: str('Library item id (audio or video with sound).'),
+    model: { type: 'string', description: 'Demucs model name (default htdemucs).' },
+  }, ['asset_id']),
   def('set_transition', 'Set transition', 'Sets incoming transition on a clip.', {
     clip_id: str('Later clip id.'),
     kind: { type: 'string', enum: ['dissolve', 'dipToBlack', 'wipe', 'none'] },

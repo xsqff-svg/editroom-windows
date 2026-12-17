@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { AppSettings, ExportOptions, MediaAsset, Project } from '../src/shared/types';
 import { analyzeFileBeats } from './audioAnalysis';
 import {
@@ -17,6 +19,9 @@ import {
 import { runMcpStdioBridge } from './mcpBridge';
 import { DEFAULT_MCP_PORT, EditroomMCPServer, MCPContentBlock } from './mcpServer';
 import { checkWhisperAvailability, parseSrtOrVtt, transcribeMediaFile } from './transcribe';
+import { detectVisionModel, tagAssetContents } from './visionTag';
+import { measureLoudness } from './audioTools';
+import { defaultDemucsPython, separateVocals } from './vocals';
 
 // Check --mcp CLI stdio bridge mode before Electron GUI initialization
 if (process.argv.includes('--mcp')) {
@@ -51,6 +56,11 @@ if (process.argv.includes('--mcp')) {
     whisperPath: '',
     whisperModel: 'base',
     whisperLanguage: 'auto',
+    visionBaseUrl: 'http://127.0.0.1:8080/v1',
+    visionModel: '',
+    visionApiKey: '',
+    visionHeaders: {},
+    demucsPython: '',
     shortcuts: {},
   };
 
@@ -282,6 +292,100 @@ if (process.argv.includes('--mcp')) {
         return [{ type: 'text', text: JSON.stringify(transcript, null, 2) }];
       }
 
+      if (tool === 'tag_media') {
+        const brief: Array<{ id: string; name: string; kind: string; contentTags?: string[] }> =
+          await invokeRendererMcp('__list_asset_brief', {}, client);
+        const wanted = Array.isArray(args.asset_ids) && args.asset_ids.length > 0 ? new Set(args.asset_ids.map(String)) : null;
+        const cfg = {
+          baseUrl: (settings.visionBaseUrl || 'http://127.0.0.1:8080/v1').trim(),
+          model: settings.visionModel || '',
+          apiKey: settings.visionApiKey || '',
+          headers: settings.visionHeaders || {},
+          frames: typeof args.frames === 'number' ? args.frames : 4,
+        };
+        const tagged: any[] = [];
+        const skipped: any[] = [];
+        for (const b of brief) {
+          if (wanted && !wanted.has(b.id)) continue;
+          if (b.kind === 'audio') {
+            skipped.push({ id: b.id, name: b.name, reason: 'audio only' });
+            continue;
+          }
+          if (!args.force && Array.isArray(b.contentTags) && b.contentTags.length > 0) {
+            skipped.push({ id: b.id, name: b.name, reason: 'already tagged' });
+            continue;
+          }
+          const asset: MediaAsset = await invokeRendererMcp('__get_asset', { asset_id: b.id }, client);
+          const tags = await tagAssetContents(asset, cfg, ff);
+          await invokeRendererMcp('__set_content_tags', { asset_id: b.id, tags }, client);
+          tagged.push({ id: b.id, name: b.name, tags });
+        }
+        return [{ type: 'text', text: JSON.stringify({ tagged, skipped }, null, 2) }];
+      }
+
+      if (tool === 'even_audio_levels') {
+        const target = typeof args.target_lufs === 'number' ? args.target_lufs : -16;
+        const apply = args.apply !== false;
+        const brief: Array<{
+          clip_id: string;
+          name: string;
+          asset_path: string;
+          source_start: number;
+          duration: number;
+          speed: number;
+          gain_db: number;
+          track: string;
+        }> = await invokeRendererMcp('__list_audio_brief', {}, client);
+        const wanted = Array.isArray(args.clip_ids) && args.clip_ids.length > 0 ? new Set(args.clip_ids.map(String)) : null;
+        const results: any[] = [];
+        for (const c of brief) {
+          if (wanted && !wanted.has(c.clip_id)) continue;
+          if (!c.asset_path) {
+            results.push({ clip_id: c.clip_id, name: c.name, error: 'asset path missing' });
+            continue;
+          }
+          const measured = await measureLoudness(c.asset_path, c.source_start, c.duration * c.speed, ff.ffmpeg);
+          if (measured === null || !Number.isFinite(measured) || measured <= -69) {
+            results.push({ clip_id: c.clip_id, name: c.name, track: c.track, error: 'no measurable audio' });
+            continue;
+          }
+          const delta = target - measured;
+          const before = c.gain_db;
+          const after = Math.round(Math.max(-60, Math.min(12, before + delta)) * 100) / 100;
+          if (apply) await invokeRendererMcp('set_audio', { clip_id: c.clip_id, gain_db: after }, client);
+          results.push({
+            clip_id: c.clip_id,
+            name: c.name,
+            track: c.track,
+            measured_lufs: Math.round(measured * 10) / 10,
+            gain_db_before: before,
+            gain_db_after: after,
+          });
+        }
+        return [{ type: 'text', text: JSON.stringify({ target_lufs: target, applied: apply, results }, null, 2) }];
+      }
+
+      if (tool === 'separate_vocals') {
+        const asset: MediaAsset = await invokeRendererMcp('__get_asset', { asset_id: args.asset_id }, client);
+        const python = (settings.demucsPython || '').trim() || defaultDemucsPython();
+        const outDir = path.join(app.getPath('userData'), 'separations');
+        const res = await separateVocals(asset, {
+          python,
+          ffmpeg: ff.ffmpeg,
+          model: typeof args.model === 'string' ? args.model : undefined,
+          outDir,
+        });
+        const assets = await importMediaPaths([res.vocalsPath, res.accompanimentPath]);
+        await invokeRendererMcp('__register_assets', { assets }, client);
+        const out = {
+          source: asset.name,
+          model: res.model,
+          device: res.device,
+          stems: assets.map((a) => ({ id: a.id, name: a.name, path: a.path, kind: a.kind, duration: a.duration })),
+        };
+        return [{ type: 'text', text: JSON.stringify(out, null, 2) }];
+      }
+
       if (tool === 'save_project') {
         const saved = await invokeRendererMcp('__get_project_raw', {}, client);
         if (!saved.filePath) throw new Error('Project has not been saved to a file yet. Please save from File/Titlebar first.');
@@ -481,6 +585,40 @@ if (process.argv.includes('--mcp')) {
       return analyzeFileBeats(filePath, path.join(app.getPath('userData'), 'analysis'), resolveFFmpeg(s.ffmpegPath, s.ffprobePath));
     });
     ipcMain.handle('whisper:check', () => checkWhisperAvailability(loadSettings().whisperPath));
+
+    ipcMain.handle('app:doctor', async () => {
+      const s = loadSettings();
+      const paths = resolveFFmpeg(s.ffmpegPath, s.ffprobePath);
+      const checkBin = async (cmd: string) => {
+        try {
+          const { stdout } = await promisify(execFile)(cmd, ['-version'], { timeout: 8000 });
+          return { ok: true, path: cmd, version: String(stdout).split(/\r?\n/)[0].trim() };
+        } catch (e: any) {
+          return { ok: false, path: cmd, error: String(e?.message || e) };
+        }
+      };
+      const [ffmpeg, ffprobe] = await Promise.all([checkBin(paths.ffmpeg), checkBin(paths.ffprobe)]);
+      const baseUrl = (s.visionBaseUrl || 'http://127.0.0.1:8080/v1').trim();
+      let vision: { reachable: boolean; model: string; baseUrl: string } = { reachable: false, model: s.visionModel || '', baseUrl };
+      try {
+        const model = (s.visionModel || '').trim() || (await detectVisionModel(baseUrl, s.visionApiKey || '', s.visionHeaders || {}));
+        if (model) vision = { reachable: true, model, baseUrl };
+      } catch {
+        /* unreachable */
+      }
+      const demucsPy = (s.demucsPython || '').trim() || defaultDemucsPython();
+      const demucs = {
+        ok: Boolean(demucsPy) && fs.existsSync(demucsPy),
+        python: demucsPy,
+      };
+      let whisper: any = { available: false, detail: 'not checked' };
+      try {
+        whisper = await checkWhisperAvailability(s.whisperPath);
+      } catch {
+        /* ignore */
+      }
+      return { ffmpeg, ffprobe, vision, demucs, whisper: { available: Boolean(whisper?.available), kind: whisper?.kind, detail: whisper?.detail } };
+    });
     ipcMain.handle('whisper:transcribe', (_, filePath: string) => {
       const s = loadSettings();
       return transcribeMediaFile(filePath, {

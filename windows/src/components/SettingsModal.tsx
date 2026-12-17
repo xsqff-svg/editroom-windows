@@ -17,6 +17,7 @@ export const SettingsModal: React.FC = () => {
 
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [whisperInfo, setWhisperInfo] = useState<{ available: boolean; kind: string; detail: string } | null>(null);
+  const [doctor, setDoctor] = useState<any>(null);
   const [execPath, setExecPath] = useState<string>('Editroom.exe');
   const [mcpBridgePath, setMcpBridgePath] = useState<string>('resources\\app.asar\\dist-electron\\electron\\mcpBridge.js');
   const [recordingId, setRecordingId] = useState<string | null>(null);
@@ -26,6 +27,7 @@ export const SettingsModal: React.FC = () => {
     if (show) {
       setDraft(settings);
       window.editroom?.checkWhisper().then(setWhisperInfo).catch(() => undefined);
+      window.editroom?.doctor?.().then(setDoctor).catch(() => undefined);
       window.editroom?.getAppInfo().then((info) => {
         if (info?.execPath) setExecPath(info.execPath);
         if (info?.mcpBridgePath) setMcpBridgePath(info.mcpBridgePath);
@@ -209,6 +211,36 @@ export const SettingsModal: React.FC = () => {
                     padding: '6px 8px',
                   }}
                 />
+              </div>
+
+              <div style={{ background: 'var(--er-raised)', padding: 10, borderRadius: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <div style={{ fontWeight: 600 }}>依赖检测 · FFmpeg / 视觉打标 / 人声分离</div>
+                  <button className="er-pill" onClick={() => window.editroom?.doctor?.().then(setDoctor)}>
+                    刷新
+                  </button>
+                </div>
+                {doctor ? (
+                  <div style={{ fontSize: 11, lineHeight: 1.65, wordBreak: 'break-all' }}>
+                    <div style={{ color: doctor.ffmpeg?.ok ? '#3FD47A' : '#F0616D' }}>
+                      FFmpeg: {doctor.ffmpeg?.ok ? doctor.ffmpeg.version : `未找到 (${doctor.ffmpeg?.path})`}
+                    </div>
+                    <div style={{ color: doctor.ffprobe?.ok ? '#3FD47A' : '#F0616D' }}>
+                      FFprobe: {doctor.ffprobe?.ok ? '可用' : '未找到'}
+                    </div>
+                    <div style={{ color: doctor.vision?.reachable ? '#3FD47A' : 'var(--er-text-dim)' }}>
+                      视觉打标: {doctor.vision?.reachable ? `${doctor.vision.model} @ ${doctor.vision.baseUrl}` : `不可达 (${doctor.vision?.baseUrl})`}
+                    </div>
+                    <div style={{ color: doctor.demucs?.ok ? '#3FD47A' : 'var(--er-text-dim)' }}>
+                      人声分离 Demucs: {doctor.demucs?.ok ? doctor.demucs.python : '未配置 python 解释器'}
+                    </div>
+                    <div style={{ color: doctor.whisper?.available ? '#3FD47A' : 'var(--er-text-dim)' }}>
+                      Whisper 字幕: {doctor.whisper?.available ? `${doctor.whisper.kind}: ${doctor.whisper.detail}` : '未配置'}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11, color: 'var(--er-text-dim)' }}>检测中…</div>
+                )}
               </div>
 
               <div style={{ fontSize: 11, color: 'var(--er-text-faint)' }}>{t('set.autoSavedTip')}</div>

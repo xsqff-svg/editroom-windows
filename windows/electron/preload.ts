@@ -21,6 +21,13 @@ export interface EditroomBridge {
   importFiles: (paths: string[]) => Promise<MediaAsset[]>;
   analyzeBeats: (filePath: string) => Promise<MediaAsset['beats'] | null>;
   checkWhisper: () => Promise<{ available: boolean; kind: string; detail: string }>;
+  doctor: () => Promise<{
+    ffmpeg: { ok: boolean; path: string; version?: string; error?: string };
+    ffprobe: { ok: boolean; path: string; version?: string; error?: string };
+    vision: { reachable: boolean; model: string; baseUrl: string };
+    demucs: { ok: boolean; python: string };
+    whisper: { available: boolean; kind?: string; detail?: string };
+  }>;
   transcribeFile: (filePath: string) => Promise<MediaAsset['transcript']>;
   parseSubtitlesText: (content: string) => Promise<MediaAsset['transcript']>;
 
@@ -55,6 +62,7 @@ const api: EditroomBridge = {
   importFiles: (paths) => ipcRenderer.invoke('media:import', paths),
   analyzeBeats: (filePath) => ipcRenderer.invoke('media:analyzeBeats', filePath),
   checkWhisper: () => ipcRenderer.invoke('whisper:check'),
+  doctor: () => ipcRenderer.invoke('app:doctor'),
   transcribeFile: (filePath) => ipcRenderer.invoke('whisper:transcribe', filePath),
   parseSubtitlesText: (content) => ipcRenderer.invoke('whisper:parseSubtitles', content),
 

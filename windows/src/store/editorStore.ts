@@ -4,8 +4,10 @@ import {
   BeatAnalysis,
   CaptionStyle,
   Clip,
+  ClipEQ,
   ClipTransform,
   ColorGrade,
+  EQ_PRESETS,
   ExportOptions,
   FadeCurve,
   MarkerTint,
@@ -101,6 +103,7 @@ export interface EditorState {
   attachBeats: (assetID: string, beats: BeatAnalysis) => void;
   attachTranscript: (assetID: string, transcript: Transcript) => void;
   setAssetNotes: (assetID: string, notes: string) => void;
+  setAssetContentTags: (assetID: string, tags: string[]) => void;
   removeAsset: (assetID: string) => void;
 
   addClip: (assetID: string, opts?: { start?: number; trackID?: string; sourceStart?: number; duration?: number }) => Clip[];
@@ -124,6 +127,7 @@ export interface EditorState {
   pasteGrade: () => void;
   setTransform: (clipID: string, transform: ClipTransform | undefined) => void;
   setAudio: (clipID: string, patch: { gainDB?: number; fadeIn?: number; fadeOut?: number; fadeInCurve?: FadeCurve; fadeOutCurve?: FadeCurve }) => void;
+  setEq: (clipID: string, patch: Partial<ClipEQ>) => void;
   setTransition: (clipID: string, transition: Transition | undefined) => void;
   setTitleStyle: (clipID: string, patch: Partial<TextStyle>) => void;
   setSolidColor: (clipID: string, color: RGBA) => void;
@@ -388,6 +392,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }));
   },
 
+  setAssetContentTags: (assetID, tags) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id !== s.activeTabId
+          ? t
+          : {
+              ...t,
+              project: {
+                ...t.project,
+                assets: t.project.assets.map((a) => (a.id === assetID ? { ...a, contentTags: tags } : a)),
+              },
+            }
+      ),
+    }));
+  },
+
   removeAsset: (assetID) => {
     get().commit((p) => ({
       ...p,
@@ -508,6 +528,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setTransform: (clipID, transform) => get().commit((p) => ops.setClipTransform(p, clipID, transform)),
   setAudio: (clipID, patch) => get().commit((p) => ops.setClipAudio(p, clipID, patch)),
+  setEq: (clipID, patch) => get().commit((p) => ops.setClipEQ(p, clipID, patch)),
   setTransition: (clipID, transition) => get().commit((p) => ops.setClipTransition(p, clipID, transition)),
   setTitleStyle: (clipID, patch) => get().commit((p) => ops.setClipTitleStyle(p, clipID, patch)),
   setSolidColor: (clipID, color) => get().commit((p) => ops.setClipSolidColor(p, clipID, color)),
@@ -567,6 +588,39 @@ export async function handleMcpCommandFromMain(
       if (!asset) throw new Error(`Asset ${args.asset_id} not found.`);
       return asset;
     }
+    case '__list_asset_brief': {
+      return project.assets.map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        contentTags: a.contentTags ?? [],
+      }));
+    }
+    case '__set_content_tags': {
+      const asset = project.assets.find((a) => a.id === args.asset_id);
+      if (!asset) throw new Error(`Asset ${args.asset_id} not found.`);
+      store.setAssetContentTags(asset.id, Array.isArray(args.tags) ? args.tags.map(String) : []);
+      return { ok: true };
+    }
+    case '__list_audio_brief': {
+      return project.clips
+        .filter((c) => c.kind === 'audio')
+        .map((c) => {
+          const a = project.assets.find((x) => x.id === c.assetID);
+          return {
+            clip_id: c.id,
+            name: a?.name ?? '',
+            asset_id: c.assetID,
+            asset_path: a?.path ?? '',
+            source_start: c.sourceStart,
+            duration: c.duration,
+            speed: c.speed,
+            gain_db: c.gainDB,
+            track: ops.getTrackLabel(project, c.trackID),
+            has_eq: Boolean(c.eq),
+          };
+        });
+    }
     case '__attach_beats': {
       store.attachBeats(args.asset_id, args.beats);
       return { ok: true };
@@ -605,6 +659,7 @@ export async function handleMcpCommandFromMain(
           speed: c.speed,
           grade: c.grade,
           gain_db: c.gainDB,
+          eq: c.eq,
           transition_in: c.transitionIn,
         })),
         markers: project.markers,
@@ -624,6 +679,7 @@ export async function handleMcpCommandFromMain(
         bpm: a.beats?.bpm ?? null,
         has_transcript: Boolean(a.transcript),
         notes: a.notes ?? null,
+        content_tags: a.contentTags ?? [],
       }));
     }
     case 'list_looks':
@@ -642,10 +698,12 @@ export async function handleMcpCommandFromMain(
         const hit: any = { id: a.id, name: a.name, kind: a.kind };
         let matched = !shows && !said;
         if (shows) {
-          const hay = `${a.name} ${a.notes || ''}`.toLowerCase();
+          const tags = (a.contentTags || []).join(' ');
+          const hay = `${a.name} ${a.notes || ''} ${tags}`.toLowerCase();
           if (hay.includes(shows)) {
             matched = true;
             hit.notes = a.notes;
+            hit.content_tags = a.contentTags ?? [];
           }
         }
         if (said && a.transcript) {
@@ -786,6 +844,25 @@ export async function handleMcpCommandFromMain(
         fadeIn: typeof args.fade_in === 'number' ? args.fade_in : undefined,
         fadeOut: typeof args.fade_out === 'number' ? args.fade_out : undefined,
       });
+      return { ok: true };
+    }
+    case 'set_eq': {
+      const patch: Partial<ClipEQ> = {};
+      if (typeof args.preset === 'string') {
+        const name = String(args.preset).trim();
+        if (name === 'none' || name === 'custom') patch.preset = 'custom';
+        else if (EQ_PRESETS[name]) Object.assign(patch, EQ_PRESETS[name]);
+        else throw new Error(`Unknown EQ preset "${name}". Use clearerVoice, backgroundMusic, custom or none.`);
+      }
+      for (const k of ['low', 'mid', 'high'] as const) {
+        if (typeof args[k] === 'number') {
+          patch[k] = Math.max(-15, Math.min(15, Number(args[k])));
+          patch.preset = 'custom';
+        }
+      }
+      if (typeof args.enabled === 'boolean') patch.enabled = args.enabled;
+      if (Object.keys(patch).length === 0) throw new Error('set_eq needs preset, low/mid/high or enabled.');
+      store.setEq(args.clip_id, patch);
       return { ok: true };
     }
     case 'set_transition': {

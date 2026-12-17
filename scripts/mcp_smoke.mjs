@@ -20,7 +20,7 @@ try {
   console.log(`server: ${init?.result?.serverInfo?.name} v${init?.result?.serverInfo?.version}`);
   console.log(`tools:  ${list.length}`);
   console.log(list.map((t) => t.name).join(', '));
-  if (!init?.result?.serverInfo || list.length < 40) {
+  if (!init?.result?.serverInfo || list.length < 41) {
     console.error('smoke FAILED: server up but incomplete');
     process.exit(1);
   }

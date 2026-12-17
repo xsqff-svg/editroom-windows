@@ -15,7 +15,7 @@ import {
 } from '../src/shared/types';
 import { parseCubeLUT, serializeCubeLUT } from '../src/shared/colorMath';
 import { clipSourceLength, clipSourceTime } from '../src/shared/speedRamp';
-import { dbToLinear } from '../src/shared/types';
+import { dbToLinear, eqBands } from '../src/shared/types';
 import { projectDuration } from '../src/shared/timelineOps';
 
 const execFileAsync = promisify(execFile);
@@ -660,6 +660,11 @@ export function startExportProject(
         }
 
         const totalGainLinear = dbToLinear(clip.gainDB + track.gainDB);
+        // Per-clip equalizer (same bands as preview: low@110, mid@1k, high@8k)
+        const bands = eqBands(clip.eq);
+        if (Math.abs(bands.low) > 0.05) aChain.push(`bass=g=${bands.low.toFixed(2)}:f=110`);
+        if (Math.abs(bands.mid) > 0.05) aChain.push(`equalizer=f=1000:t=q:w=1:g=${bands.mid.toFixed(2)}`);
+        if (Math.abs(bands.high) > 0.05) aChain.push(`treble=g=${bands.high.toFixed(2)}:f=8000`);
         aChain.push(`volume=${totalGainLinear.toFixed(4)}`);
 
         if (clip.fadeIn > 0.01) aChain.push(`afade=t=in:st=0:d=${clip.fadeIn.toFixed(3)}`);

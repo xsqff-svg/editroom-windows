@@ -2,6 +2,7 @@ import {
   CaptionCue,
   CaptionStyle,
   Clip,
+  ClipEQ,
   ClipKind,
   ClipTransform,
   ColorGrade,
@@ -711,6 +712,17 @@ export function setClipAudio(
   return {
     ...project,
     clips: project.clips.map((c) => (c.id === clipID ? clampFades({ ...c, ...patch }) : c)),
+  };
+}
+
+export function setClipEQ(project: Project, clipID: string, patch: Partial<ClipEQ>): Project {
+  return {
+    ...project,
+    clips: project.clips.map((c) => {
+      if (c.id !== clipID) return c;
+      const base: ClipEQ = c.eq ?? { low: 0, mid: 0, high: 0, enabled: true };
+      return { ...c, eq: { ...base, ...patch } };
+    }),
   };
 }
 
