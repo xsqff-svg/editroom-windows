@@ -52,7 +52,7 @@
 
 ## 过程实录（AI 自动控制软件剪辑的屏幕录像）
 
-- 文件：`showcase_process.mp4`（1280×890，63.9s，3.4MB，30fps，h264；无声）+ `poster_process.jpg`
+- 文件：`showcase_process.mp4`（1280×890，56.9s，3.4MB，30fps，h264；无声）+ `poster_process.jpg`
 - 录制方式：CDP `Page.startScreencast` 抓取安装版 Editroom 的渲染画面（1480×900），按步骤实时下发 MCP 指令（`set_sequence → import_media → add_clip → add_track → set_transition(wipe/dissolve) → add_title → set_grade/set_eq/even_audio_levels → playback → export`），再用 ASS 字幕条把每一步的工具名/参数烧录到底部说明条。
 - 本次录制的导出产物（母版）：`showcase_process_export.mp4`（19.17s，53MB，不入 git）。
 - 脚本：`D:\Hermes\cache\scratch\proc_record.py`（录屏+驱动）、`proc_build.py`（按帧时间戳合成+字幕）。

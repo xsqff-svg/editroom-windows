@@ -218,7 +218,7 @@ Editroom-Windows/
 | 综合演示 | 19.2s | 竹林仙侠开场 → wipe 转场 → 武侠对决 → dissolve → 片尾 | [`magic-demo/showcase/showcase_all_web.mp4`](./magic-demo/showcase/showcase_all_web.mp4) |
 | 竹林仙侠 | 10.1s | 单段素材 + 轻微对比/饱和 + 标题 + 响度均衡 | [`magic-demo/showcase/showcase_spell_web.mp4`](./magic-demo/showcase/showcase_spell_web.mp4) |
 | 武侠对决 | 14.4s | 三段素材、wipe + dissolve 转场、首尾双标题 | [`magic-demo/showcase/showcase_fight_web.mp4`](./magic-demo/showcase/showcase_fight_web.mp4) |
-| 过程实录（屏幕录像） | 63.9s | Hermes 通过 MCP 自动控制 Editroom 剪辑的全过程（含每一步工具调用字幕） | [`magic-demo/showcase/showcase_process.mp4`](./magic-demo/showcase/showcase_process.mp4) |
+| 过程实录（屏幕录像） | 56.9s | Hermes 通过 MCP 自动控制 Editroom 剪辑的全过程（含每一步工具调用字幕） | [`magic-demo/showcase/showcase_process.mp4`](./magic-demo/showcase/showcase_process.mp4) |
 
 ![综合演示海报](./magic-demo/showcase/poster_all.jpg)
 
