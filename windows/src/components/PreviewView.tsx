@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -38,12 +38,34 @@ export const PreviewView: React.FC = () => {
 
   const [editingTc, setEditingTc] = useState(false);
   const [tcDraft, setTcDraft] = useState('');
+  const [stageBox, setStageBox] = useState<{ w: number; h: number } | null>(null);
 
   useEffect(() => {
     if (glCanvasRef.current) {
       compositorSingleton.init(glCanvasRef.current);
     }
   }, []);
+
+  // Fit the preview stage while preserving the project aspect ratio. Using a single
+  // aspect-ratio box with width:100%/maxHeight:100% breaks the ratio when the window is
+  // resized tall/narrow (height gets clamped while width stays 100%), stretching the video.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const recompute = () => {
+      const r = stage.getBoundingClientRect();
+      const availW = Math.max(1, r.width - 32);
+      const availH = Math.max(1, r.height - 32);
+      const pw = Math.max(1, project.width);
+      const ph = Math.max(1, project.height);
+      const s = Math.min(availW / pw, availH / ph);
+      setStageBox({ w: Math.max(1, Math.floor(pw * s)), h: Math.max(1, Math.floor(ph * s)) });
+    };
+    recompute();
+    const ro = new ResizeObserver(recompute);
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [project.width, project.height]);
 
   useEffect(() => {
     const pending = new Set<string>();
@@ -157,13 +179,12 @@ export const PreviewView: React.FC = () => {
           style={{
             position: 'relative',
             aspectRatio: `${project.width} / ${project.height}`,
-            maxWidth: '100%',
-            maxHeight: '100%',
-            width: project.width >= project.height ? '100%' : 'auto',
-            height: project.width >= project.height ? 'auto' : '100%',
+            width: stageBox ? `${stageBox.w}px` : undefined,
+            height: stageBox ? `${stageBox.h}px` : undefined,
             background: '#000',
             boxShadow: '0 8px 32px rgba(0,0,0,0.65)',
             border: '1px solid var(--er-stroke)',
+            flexShrink: 0,
           }}
         >
           <canvas

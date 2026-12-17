@@ -85,3 +85,10 @@
   1. 主进程内起 127.0.0.1 随机端口 loopback HTTP 媒体服务（`/media?path=...`，支持 HEAD/Range/CORS），preload 通过 `ipcRenderer.sendSync('media:baseUrlSync')` 暴露 `window.editroom.mediaBaseUrl`，`WebGLCompositor.mediaUrlForAsset()` 优先用它，`editroom-media://` 保留兜底。
   2. 渲染层 `<video>` 解码失败时回调 `onSlotError` → `window.editroom.ensureProxy()` → 主进程 `transcodePreviewProxy()`（ffmpeg libx264 veryfast crf20 + faststart，缓存到 userData/cache/preview_*.mp4）→ `setAssetPlayablePath()` 换源重载。
 - **验证**：typecheck 通过、vitest 18/18，重打包重装后导入 spell_v14 加时间线，预览画布平均亮度 111（修复前 0）。
+
+## 窗口缩放时预览比例变形修复（2026-12-17）
+
+- **现象**：拖动改变 Editroom 窗口大小（尤其变窄变高）时，预览画面比例被拉伸/压扁，不保持工程宽高比。
+- **根因**：`PreviewView` 的预览容器用 `aspect-ratio` + `width: 100%` / `max-height: 100%`；窗口变窄后 `max-height` 把高度钳住、宽度仍 100% → 盒子比例失真，内部 canvas 100%×100% 跟着拉伸。
+- **修复**：`stageRef` 上用 `ResizeObserver` 计算 `min((stageW-32)/projW, (stageH-32)/projH)`，用像素写死预览盒子 width/height（`stageBox`），保持 `aspect-ratio` 兜底；CSS 不再用 100%/maxWidth 组合。
+- **验证**：typecheck 通过、vitest 全过；安装版实测 SetWindowPos 1480×900 → 900×1000 → 1600×650 → 760×900 → 1280×860，预览盒子比例恒 1.738–1.740（目标 1280/736=1.739）。
