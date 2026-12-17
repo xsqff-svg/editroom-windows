@@ -49,6 +49,99 @@ SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 新增标题字体/文
 
 ---
 
+## 使用说明：转场、特效与文字样式
+
+选中时间线上的片段后，所有效果都在右侧 **Inspector** 里调整；时间线轨道 `V1` 在最底层，`V2` 及以上会盖住下层。下面每项同时给出界面操作和 MCP 调用方式（MCP 客户端脚本示例：`node scripts/mcp_call.mjs <tool> '<json>'`）。
+
+### 1. 转场与淡入淡出
+
+选中片段 → Inspector 最下方 **「淡入淡出与转场」**：
+
+| 项目 | 说明 |
+| :--- | :--- |
+| **入场转场** | `无` / `dissolve`（叠化）/ `dipToBlack`（过渡到黑场）/ `wipe`（硬边划像），时长 0.1–2.0s，只作用于该片段入点起的头 X 秒 |
+| **淡入 / 淡出** | 单段自身的透明度淡入淡出（秒） |
+| **淡化曲线** | `linear` / `easeIn` / `easeOut` / `smooth`，同时用于该段淡入淡出 |
+
+- **两段之间做叠化/划像**：把后一段放到上层轨，并让它的开头盖住前一段的尾部，重叠时长 ≥ 转场时长。例如 V1 放 A（0–10s），V2 放 B（`start=9.5s`），选 B → 入场转场 `wipe`、0.6s，B 开头 9.5–10.1s 会逐步盖住仍在播放的 A。
+- **dipToBlack** 可直接放在任意片段（包括首段）上，从黑场淡入，不依赖下层画面。
+- 如果片段在 V1 直接首尾相接、没有重叠，入场转场只会和黑底混合（等于淡入），要做真正的叠化/划像需按上面叠到上层轨。
+- MCP：
+
+```bash
+node scripts/mcp_call.mjs add_track '{"kind":"video"}'
+node scripts/mcp_call.mjs add_clip '{"asset_id":"<B素材id>","track":"V2","start":9.5,"duration":4.5}'
+node scripts/mcp_call.mjs set_transition '{"clip_id":"<B的clip_id>","kind":"wipe","duration":0.6}'
+node scripts/mcp_call.mjs set_transition '{"clip_id":"<clip_id>","kind":"none"}'
+```
+
+### 2. 视觉特效（调色、变换、变速）
+
+选中视频片段后，在 Inspector 中使用以下各区：
+
+- **调色与 LUT**
+  - 内置 8 款预设 Look：`Warm film`、`Golden hour`、`Film print`、`Teal and orange`、`Pastel`、`Bleach bypass`、`Mono`、`Cool night`，可调「强度」。
+  - **导入 LUT**：支持 `.cube` 3D LUT 文件；预设与 LUT 统一烘焙为 `32³` 3D LUT，预览与导出一致。
+  - 基础滑块：曝光（-2..2）、对比度（-50..50）、饱和度（-100..100）、色温（-50..50）、色调（-50..50）。
+  - 三路色轮（暗部/中间调/高光）与对应色阶；`Ctrl+Shift+C` 复制调色、`Ctrl+Shift+V` 粘贴调色。
+- **画面变换（Transform）**：缩放（10%–400%）、水平偏移、垂直偏移（画面宽/高的比例，-1..1）；每段是静态参数，没有关键帧动画。
+- **变速与重定时**：速度 0.1×–8×、定格画面（Freeze）、倒放（Reverse）、慢动作坡度（Speed Ramp）；预览与导出使用同一时间积分。
+- **纯色块**：工具栏「纯色」添加色块，可在 Inspector 改颜色，常用来做黑底、闪白或转场垫底。
+- MCP：
+
+```bash
+node scripts/mcp_call.mjs set_grade '{"clip_ids":["<clip_id>"],"look":"Teal and orange","look_intensity":0.8,"contrast":8,"saturation":10}'
+node scripts/mcp_call.mjs set_grade '{"clip_ids":["<clip_id>"],"look":"D:/path/to/look.cube"}'
+node scripts/mcp_call.mjs set_transform '{"clip_id":"<clip_id>","scale":1.15,"x":0.05,"y":-0.02}'
+node scripts/mcp_call.mjs set_speed '{"clip_id":"<clip_id>","speed":0.5}'
+node scripts/mcp_call.mjs set_speed_ramp '{"clip_id":"<clip_id>","speed":0.3,"from":1.0,"to":3.0}'
+```
+
+### 3. 文字标题与自定义字体
+
+用工具栏 **「T 标题」**（或 `add_title`）在时间线上加文字 clip，选中后在 Inspector **「文字标题」** 区域编辑：
+
+- **文字内容 / 字号**（相对 1080p 的字号 20–260）/ **X、Y 位置** / **加粗** / **斜体** / **文字颜色**。
+- **字体**：下拉框分「系统字体」（自动扫描 Windows 已安装字体，常用中文字体排前）和「导入字体」两组。
+- **导入字体**：点「导入字体」选择 `.ttf` / `.otf` 文件，文件会复制到 `%APPDATA%\editroom-windows\fonts\` 并自动加入下拉框；预览用 `FontFace` 加载，导出时 ASS 滤镜自动附带 `fontsdir`，libass 会使用该字体，不需要安装到系统。
+- **描边**：开关、颜色、描边粗细（1–24，相对 1080p）。
+- **阴影**：开关、颜色、不透明度（0–100%）、模糊（0–60）、距离（0–40）。
+- 文字片段同样有淡入淡出与入场转场（可用于标题淡入/划像出现）。
+- MCP 字体/样式参数：
+
+```bash
+node scripts/mcp_call.mjs list_fonts '{}'
+node scripts/mcp_call.mjs add_title '{"text":"标题文字","start":0,"duration":3,"font":"Microsoft YaHei","italic":true}'
+node scripts/mcp_call.mjs set_title_style '{"clip_id":"<title_id>","text":"新标题","font":"FZXiaoZhuanTi-S13T","size":140,"color":"#FFFFFF","italic":true,"bold":false,"outline_on":true,"outline_color":"#FF3B30","outline_width":8,"shadow_on":true,"shadow_color":"#0044FF","shadow_opacity":0.8,"shadow_blur":16,"shadow_distance":8}'
+```
+
+> `set_title_style` 也支持嵌套写法：`"outline":{"on":true,"color":"#FF3B30","width":8}`、`"shadow":{"on":true,"color":"#0044FF","opacity":0.8,"blur":16,"distance":8}`。`add_title` 未指定字体时默认 `Segoe UI`。
+
+### 4. 音频效果
+
+选中音频 clip（或带音轨的视频 clip 的音频部分）：
+
+- **三段 EQ**（`set_eq`，预览与导出同一组频段）：预设 `clearerVoice`（人声清晰）、`backgroundMusic`（背景乐增强）；也可自定义低频 110Hz / 中频 1kHz / 高频 8kHz（-15..15 dB）。
+- **响度均衡**（`even_audio_levels`）：按 EBU R128 测每条音频响度并调到同一目标（默认 -16 LUFS，可设 -14 / -23）。
+- **人声分离**（`separate_vocals`）：调用本地 Demucs `htdemucs` 拆出 `vocals` / `accompaniment` 两条 wav 并自动导入素材库（需在设置里配置 Demucs Python 环境，详见 `MAGIC-HERMES.md`）。
+- **淡入/淡出**：音频 clip 同样支持淡入淡出与淡化曲线。
+
+```bash
+node scripts/mcp_call.mjs set_eq '{"clip_id":"<audio_clip_id>","preset":"clearerVoice"}'
+node scripts/mcp_call.mjs set_eq '{"clip_id":"<audio_clip_id>","preset":"custom","low":2,"mid":-3,"high":-4}'
+node scripts/mcp_call.mjs even_audio_levels '{"target_lufs":-16}'
+node scripts/mcp_call.mjs separate_vocals '{"asset_id":"<asset_id>"}'
+```
+
+### 5. 当前不支持的效果（避免误解）
+
+- 没有内置的**动态特效包**：震屏、闪白、故障 glitch、缩放弹跳、老电影颗粒、粒子等目前都没有。
+- 没有关键帧动画（缩放/位移是每段静态值）。
+- 没有旋转、裁切、遮罩、绿幕抠像、画中画叠加混合模式；这些在 Roadmap 中。
+- 需要动态特效的话，可以在本仓库继续开发并接入 MCP（见 `FORK-NOTES.md` 与 `MAGIC-HERMES.md`）。
+
+---
+
 ## 功能对照表（Mac 原版 vs Windows 版）
 
 | 模块 | 功能特性 | Mac 原版 (`macos/`) | Windows 版 (`windows/`) | 说明 |
@@ -56,7 +149,7 @@ SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 新增标题字体/文
 | **时间轴核心** | 多轨视频/音频（V1..Vn / A1..An）、拖拽覆盖、边缘裁剪 | ✅ | ✅ | 音画联动、轨道隐藏/静音/独奏/锁定 |
 | **剪辑工具** | 选择(`V`)、剃刀(`C`)、分割(`Ctrl+K`)、波纹删除(`Shift+Del`)、合缝、音画分离 | ✅ | ✅ | 完整撤销/重做栈、多标签工程、`.editroom.json` |
 | **变速与效果** | 恒定变速、分段平滑变速曲线 (`SpeedRamp`)、定格帧、倒放 | ✅ | ✅ | 预览与导出时间积分公式一致 |
-| **转场与叠加** | `Dissolve` / `Dip to Black` / `Wipe`、文字标题、纯色块、标记与出入点 | ✅ | ✅ | 标题支持位置、字号、加粗、描边与投影 |
+| **转场与叠加** | `Dissolve` / `Dip to Black` / `Wipe`、文字标题、纯色块、标记与出入点 | ✅ | ✅ | 标题支持系统字体/导入字体、字号、位置、加粗、斜体、描边与阴影 |
 | **调色与 LUT** | 8 款内置 Look、`.cube` 3D LUT 导入、5 项基础滑块、3 路色轮 | ✅ | ✅ | 统一烘焙为 `32³` 3D LUT，WebGL2 预览与 FFmpeg 导出像素对齐 |
 | **音频与导出** | 立体声 VU 电平表、波形图、多画幅(`16:9`/`9:16`/`1:1`/`4:5`)、`-14/-16/-23 LUFS` | ✅ | ✅ | 自动探测 `NVENC` / `AMF` / `QSV` 硬件加速或 `libx264` |
 | **节拍与字幕** | Spectral-flux 节拍/BPM 网格吸附、Whisper 本地转字幕 + `.srt/.vtt` | ✅ | ✅ | 支持 Python `faster-whisper`/`openai-whisper` 或 `whisper-cli.exe` |
