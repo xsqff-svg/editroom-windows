@@ -1,6 +1,7 @@
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -128,6 +129,34 @@ export async function ensurePlayableProxy(
     : ['-y', '-i', asset.path, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath];
 
   await execFileAsync(paths.ffmpeg, args, { maxBuffer: 1024 * 1024 * 16 });
+  return outPath;
+}
+
+export async function transcodePreviewProxy(
+  sourcePath: string,
+  cacheDir: string,
+  paths = resolveFFmpeg()
+): Promise<string> {
+  fs.mkdirSync(cacheDir, { recursive: true });
+  // Deterministic cache key from source path + mtime so re-imports reuse the proxy.
+  let stamp = '';
+  try {
+    stamp = String(fs.statSync(sourcePath).mtimeMs);
+  } catch {
+    stamp = '0';
+  }
+  const key = crypto.createHash('sha1').update(`${sourcePath}|${stamp}`).digest('hex').slice(0, 16);
+  const outPath = path.join(cacheDir, `preview_${key}.mp4`);
+  if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+  await execFileAsync(
+    paths.ffmpeg,
+    [
+      '-y', '-i', sourcePath,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath,
+    ],
+    { maxBuffer: 1024 * 1024 * 16 }
+  );
   return outPath;
 }
 

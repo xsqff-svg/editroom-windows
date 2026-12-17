@@ -8,10 +8,9 @@
 > 本仓库是 **AINeil 维护的增强分支（fork）**，采用 **MIT** 协议，并完整保留上游版权声明：  
 > 1. 原版 macOS：[robbietilton/Editroom](https://github.com/robbietilton/Editroom) — MIT，© 2026 Wonder Assembly LLC  
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
-> 3. 本仓库（fork 自 2）：[Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors  
+> 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
 > 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **44**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离）、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
-> 在 Windows 版基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **44**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离）、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -38,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`）：`55c062fe59cf394e71830566f4f36b4c91be1417421e730071865f0bb4b1502d`
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-17 修复预览黑屏后的重新打包版）：`739f2040e6f5c47fdc21067a23523838987bbf6fd630f0bbd90073ab51521f09`
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`

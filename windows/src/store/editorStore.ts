@@ -104,6 +104,7 @@ export interface EditorState {
   attachTranscript: (assetID: string, transcript: Transcript) => void;
   setAssetNotes: (assetID: string, notes: string) => void;
   setAssetContentTags: (assetID: string, tags: string[]) => void;
+  setAssetPlayablePath: (assetID: string, playablePath: string) => void;
   removeAsset: (assetID: string) => void;
 
   addClip: (assetID: string, opts?: { start?: number; trackID?: string; sourceStart?: number; duration?: number }) => Clip[];
@@ -402,6 +403,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               project: {
                 ...t.project,
                 assets: t.project.assets.map((a) => (a.id === assetID ? { ...a, contentTags: tags } : a)),
+              },
+            }
+      ),
+    }));
+  },
+
+  setAssetPlayablePath: (assetID, playablePath) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id !== s.activeTabId
+          ? t
+          : {
+              ...t,
+              dirty: true,
+              project: {
+                ...t.project,
+                assets: t.project.assets.map((a) => (a.id === assetID ? { ...a, playablePath } : a)),
               },
             }
       ),

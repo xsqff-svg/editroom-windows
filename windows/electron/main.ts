@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
 import { execFile } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -13,6 +14,7 @@ import {
   extractWaveformPeaks,
   probeMedia,
   resolveFFmpeg,
+  transcodePreviewProxy,
   RunningExport,
   startExportProject,
 } from './ffmpeg';
@@ -39,6 +41,74 @@ if (process.argv.includes('--mcp')) {
       },
     },
   ]);
+
+  let mediaServerBase = '';
+
+  // Local loopback HTTP media server: Chromium's video element cannot reliably seek media
+  // served through a custom protocol handler (Range responses break AVCC->AnnexB conversion),
+  // while plain HTTP + Range works for every codec ffmpeg can read. Listens on 127.0.0.1 only.
+  function startMediaServer(): Promise<void> {
+    return new Promise((resolve) => {
+      const srv = http.createServer((req, res) => {
+        try {
+          const u = new URL(req.url || '/', 'http://127.0.0.1');
+          if (u.pathname !== '/media') {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          const targetPath = u.searchParams.get('path') || '';
+          if (!targetPath || !fs.existsSync(targetPath)) {
+            res.writeHead(404);
+            res.end('Not found');
+            return;
+          }
+          const stat = fs.statSync(targetPath);
+          const total = stat.size;
+          const base: Record<string, string> = {
+            'Content-Type': getMimeType(targetPath),
+            'Accept-Ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+          };
+          if (req.method === 'HEAD') {
+            res.writeHead(200, { ...base, 'Content-Length': String(total) });
+            res.end();
+            return;
+          }
+          const rangeHeader = req.headers.range;
+          if (rangeHeader) {
+            const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+            const start = match && match[1] ? parseInt(match[1], 10) : 0;
+            const end = match && match[2] ? Math.min(total - 1, parseInt(match[2], 10)) : total - 1;
+            if (start >= total || start > end) {
+              res.writeHead(416, { ...base, 'Content-Range': `bytes */${total}` });
+              res.end();
+              return;
+            }
+            res.writeHead(206, {
+              ...base,
+              'Content-Length': String(end - start + 1),
+              'Content-Range': `bytes ${start}-${end}/${total}`,
+            });
+            fs.createReadStream(targetPath, { start, end }).pipe(res);
+            return;
+          }
+          res.writeHead(200, { ...base, 'Content-Length': String(total) });
+          fs.createReadStream(targetPath).pipe(res);
+        } catch (err: any) {
+          res.writeHead(500);
+          res.end(String(err?.message || err));
+        }
+      });
+      srv.on('error', () => resolve());
+      srv.listen(0, '127.0.0.1', () => {
+        const addr = srv.address();
+        if (addr && typeof addr === 'object') mediaServerBase = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+  }
 
   let mainWindow: BrowserWindow | null = null;
   let activeExport: RunningExport | null = null;
@@ -474,6 +544,7 @@ if (process.argv.includes('--mcp')) {
       await mcpServer.start(settings.mcpPort || DEFAULT_MCP_PORT).catch((e) => console.error('MCP start error', e));
     }
 
+    ipcMain.on('media:baseUrlSync', (e) => { e.returnValue = mediaServerBase; });
     ipcMain.handle('app:info', () => ({
       version: app.getVersion(),
       platform: process.platform,
@@ -580,6 +651,17 @@ if (process.argv.includes('--mcp')) {
     ipcMain.handle('fs:readText', (_, filePath: string) => fs.readFileSync(filePath, 'utf8'));
 
     ipcMain.handle('media:import', (_, paths: string[]) => importMediaPaths(paths));
+    ipcMain.handle('media:ensureProxy', async (_, filePath: string) => {
+      try {
+        const settings = loadSettings();
+        const ff = resolveFFmpeg(settings.ffmpegPath, settings.ffprobePath);
+        const cacheDir = path.join(app.getPath('userData'), 'cache');
+        return await transcodePreviewProxy(filePath, cacheDir, ff);
+      } catch (err) {
+        console.error('ensureProxy failed', err);
+        return null;
+      }
+    });
     ipcMain.handle('media:analyzeBeats', (_, filePath: string) => {
       const s = loadSettings();
       return analyzeFileBeats(filePath, path.join(app.getPath('userData'), 'analysis'), resolveFFmpeg(s.ffmpegPath, s.ffprobePath));
@@ -654,6 +736,8 @@ if (process.argv.includes('--mcp')) {
     ipcMain.handle('export:cancel', () => {
       activeExport?.cancel();
     });
+
+    await startMediaServer();
 
     createWindow();
   });

@@ -46,6 +46,29 @@ export const PreviewView: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const pending = new Set<string>();
+    compositorSingleton.onSlotError = (asset) => {
+      if (pending.has(asset.id)) return;
+      const api = window.editroom;
+      if (!api?.ensureProxy) return;
+      pending.add(asset.id);
+      api
+        .ensureProxy(asset.playablePath ?? asset.path)
+        .then((proxyPath) => {
+          if (proxyPath) {
+            useEditorStore.getState().setAssetPlayablePath(asset.id, proxyPath);
+          } else {
+            pending.delete(asset.id);
+          }
+        })
+        .catch(() => pending.delete(asset.id));
+    };
+    return () => {
+      compositorSingleton.onSlotError = null;
+    };
+  }, []);
+
+  useEffect(() => {
     let raf = 0;
     let lastTs = performance.now();
 

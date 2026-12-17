@@ -76,3 +76,12 @@
 - 通过安装版 `D:\Editroom\Editroom.exe` 的 MCP 接口自动剪辑导出 3 条展示片：`magic-demo/showcase/showcase_spell.mp4`（10.125s）、`showcase_fight.mp4`（14.375s）、`showcase_all.mp4`（19.208s）；web 版 `*_web.mp4`（CRF24）与海报 `poster_*.jpg`；过程与命令见 `magic-demo/showcase/README.md`。
 - 验收：frame 目检标题/转场硬边/叠化正常，ebur128：spell −17.4、fight −16.0、all −16.6 LUFS。
 - 开源发布：GitHub `xsqff-svg/editroom-windows`、Gitee `aineil/editroom-windows`；安装包与演示片放 aineil.top `/downloads/` 并在首页 03 视频工具链给出下载入口。
+
+## 预览黑屏修复（2026-12-17）
+
+- **现象**：安装版里导入长视频（如 MiniMax-H3 的 1280×736 10 秒 clips）后预览窗口全黑，导出正常。
+- **根因**：不是素材问题（ffmpeg 完全可解、直接用 `file://` 播放/seek 正常）；是 Electron 自定义协议 `editroom-media://` 返回的 Range 流在 Chromium `<video>` seek 时触发 `DEMUXER_ERROR_BITSTREAM_CONVERSION_FAILED` / `PIPELINE_ERROR_DECODE`（本地 HTTP + Range 完全正常）。
+- **修复**：
+  1. 主进程内起 127.0.0.1 随机端口 loopback HTTP 媒体服务（`/media?path=...`，支持 HEAD/Range/CORS），preload 通过 `ipcRenderer.sendSync('media:baseUrlSync')` 暴露 `window.editroom.mediaBaseUrl`，`WebGLCompositor.mediaUrlForAsset()` 优先用它，`editroom-media://` 保留兜底。
+  2. 渲染层 `<video>` 解码失败时回调 `onSlotError` → `window.editroom.ensureProxy()` → 主进程 `transcodePreviewProxy()`（ffmpeg libx264 veryfast crf20 + faststart，缓存到 userData/cache/preview_*.mp4）→ `setAssetPlayablePath()` 换源重载。
+- **验证**：typecheck 通过、vitest 18/18，重打包重装后导入 spell_v14 加时间线，预览画布平均亮度 111（修复前 0）。

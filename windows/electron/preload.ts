@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { AppSettings, ExportOptions, MediaAsset, Project } from '../src/shared/types';
 
 export interface EditroomBridge {
+  mediaBaseUrl: string;
   getAppInfo: () => Promise<{ version: string; platform: string; userData: string; execPath: string; mcpBridgePath: string }>;
   getSettings: () => Promise<AppSettings>;
   saveSettings: (settings: AppSettings) => Promise<AppSettings>;
@@ -19,6 +20,7 @@ export interface EditroomBridge {
   readTextFile: (filePath: string) => Promise<string>;
 
   importFiles: (paths: string[]) => Promise<MediaAsset[]>;
+  ensureProxy: (filePath: string) => Promise<string | null>;
   analyzeBeats: (filePath: string) => Promise<MediaAsset['beats'] | null>;
   checkWhisper: () => Promise<{ available: boolean; kind: string; detail: string }>;
   doctor: () => Promise<{
@@ -43,6 +45,7 @@ export interface EditroomBridge {
 }
 
 const api: EditroomBridge = {
+  mediaBaseUrl: ipcRenderer.sendSync('media:baseUrlSync') as string,
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
@@ -60,6 +63,7 @@ const api: EditroomBridge = {
   readTextFile: (filePath) => ipcRenderer.invoke('fs:readText', filePath),
 
   importFiles: (paths) => ipcRenderer.invoke('media:import', paths),
+  ensureProxy: (filePath) => ipcRenderer.invoke('media:ensureProxy', filePath),
   analyzeBeats: (filePath) => ipcRenderer.invoke('media:analyzeBeats', filePath),
   checkWhisper: () => ipcRenderer.invoke('whisper:check'),
   doctor: () => ipcRenderer.invoke('app:doctor'),

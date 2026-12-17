@@ -43,6 +43,9 @@ void main() {
 
 export function mediaUrlForAsset(asset: MediaAsset): string {
   const filePath = asset.playablePath ?? asset.path;
+  // Prefer the loopback HTTP media server (proper Range seeking); fall back to the custom protocol.
+  const base = (window as any).editroom?.mediaBaseUrl as string | undefined;
+  if (base) return `${base}/media?path=${encodeURIComponent(filePath)}`;
   return `editroom-media://local/?path=${encodeURIComponent(filePath)}`;
 }
 
@@ -52,6 +55,7 @@ interface MediaSlot {
   el: HTMLVideoElement | HTMLAudioElement | HTMLImageElement;
   ready: boolean;
   tex: WebGLTexture | null;
+  url: string;
 }
 
 export class WebGLCompositor {
@@ -77,6 +81,8 @@ export class WebGLCompositor {
   >();
   private meterBufL = new Float32Array(256);
   private meterBufR = new Float32Array(256);
+  /** Called when a media element fails to load/decode in the preview (e.g. bitstream Chromium rejects). */
+  onSlotError: ((asset: MediaAsset) => void) | null = null;
 
   init(canvas: HTMLCanvasElement): void {
     const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, premultipliedAlpha: false });
@@ -170,8 +176,11 @@ export class WebGLCompositor {
   syncMediaAssets(assets: MediaAsset[]): void {
     const validIds = new Set(assets.map((a) => a.id));
     for (const [id, slot] of this.slots.entries()) {
-      if (!validIds.has(id)) {
+      const asset = assets.find((a) => a.id === id);
+      const expectedUrl = asset ? mediaUrlForAsset(asset) : '';
+      if (!validIds.has(id) || slot.url !== expectedUrl) {
         if (slot.el instanceof HTMLMediaElement) {
+          slot.el.onerror = null;
           slot.el.pause();
           slot.el.src = '';
         }
@@ -186,7 +195,7 @@ export class WebGLCompositor {
       if (a.kind === 'image') {
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        const slot: MediaSlot = { assetId: a.id, kind: 'image', el: img, ready: false, tex: null };
+        const slot: MediaSlot = { assetId: a.id, kind: 'image', el: img, ready: false, tex: null, url };
         img.onload = () => {
           slot.ready = true;
         };
@@ -200,9 +209,15 @@ export class WebGLCompositor {
           el.muted = true; // Video clip audio plays via linked audio clip!
           el.playsInline = true;
         }
-        const slot: MediaSlot = { assetId: a.id, kind: a.kind, el, ready: false, tex: null };
+        const slot: MediaSlot = { assetId: a.id, kind: a.kind, el, ready: false, tex: null, url };
         el.onloadeddata = () => {
           slot.ready = true;
+        };
+        el.onerror = () => {
+          // Some codecs/streams that ffmpeg handles fine cannot be decoded by Chromium's video
+          // element (e.g. certain H.264 bitstreams). Ask the host to build a transcoded proxy.
+          slot.ready = false;
+          this.onSlotError?.(a);
         };
         el.src = url;
         this.slots.set(a.id, slot);
