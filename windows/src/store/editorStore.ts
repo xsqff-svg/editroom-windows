@@ -760,7 +760,9 @@ export async function handleMcpCommandFromMain(
       const clip = project.clips.find((c) => c.id === args.clip_id);
       if (!clip) throw new Error('Clip not found.');
       const track = args.track ? ops.getTrackByName(project, String(args.track)) : undefined;
-      store.moveClips([clip.id], Number(args.start) - clip.start, track ? { [clip.id]: track.id } : undefined);
+      // Move in place when `start` is omitted (prevents NaN poisoning the clip's start time).
+      const targetStart = typeof args.start === 'number' && Number.isFinite(args.start) ? args.start : clip.start;
+      store.moveClips([clip.id], targetStart - clip.start, track ? { [clip.id]: track.id } : undefined);
       return { ok: true };
     }
     case 'trim_clip': {

@@ -11,7 +11,7 @@
 | M2 | Magic：把 40 个 MCP 工具接到 Hermes，自然语言剪一条试片 | 完成（2026-12-17） | Hermes 经 MCP 驱动 8s 试片导出（`magic-demo/out/m2_demo.mp4`）；`node scripts/mcp_smoke.mjs` → tools: 40 |
 | M3 | 按画面内容打标 → `contentTags` → `search_media(shows=...)` | 完成（2026-12-17） | `tag_media` MCP 工具 + `search_media` 内容命中；`tests/visionTag.test.ts` 4 项通过；真图实测 tags 准确 |
 | M4 | 音频：Demucs 人声分离 + EQ（预览/导出同频段） + 响度均衡 | 完成（2026-12-17） | `tests/audioEq.test.ts` 3 项通过（+12dB@1k → 导出 +~12 LU）；`separate_vocals` 实测 cuda 成功；`even_audio_levels` 实测写入 gainDB |
-| M5 | 打包（NSIS）、依赖检测、装到 D 盘、端到端验收 | 进行中 | 见文末 |
+| M5 | 打包（NSIS）、依赖检测、装到 D 盘、端到端验收 | 完成（2026-12-17） | 安装包 `windows/dist/Editroom-Windows-Setup-1.0.0.exe`（94MB）；装到 `D:\Editroom`（桌面+开始菜单快捷方式、HKCU 卸载项正常）；安装版启动后 `scripts/mcp_smoke.mjs` → 44 工具；安装版跑通 M3+M4 端到端导出 `magic-demo/out/final_demo.mp4` |
 
 ## M1 改动要点
 
@@ -57,3 +57,15 @@
 - `app:doctor` IPC（preload `doctor()` + SettingsModal 常规页「依赖检测」卡片）：FFmpeg/FFprobe 版本、视觉端点可达性+模型、Demucs python、Whisper。
 - `npm run package:win`（electron-builder NSIS，productName Editroom，输出 `windows/dist/`）。
 - 测试：`npx vitest run` → 8 文件 18 项全过。
+
+## M5 验收记录（2026-12-17）
+
+- 打包：`cd windows && npm run package:win` → electron-builder NSIS（perMachine=false，无签名证书跳过签名，正常）；产物 `windows/dist/Editroom-Windows-Setup-1.0.0.exe` + `win-unpacked/`。
+- 安装：`Editroom-Windows-Setup-1.0.0.exe /S "/D=D:\Editroom"`（**bash 里 /D 路径要双引号括住**，否则 `\E` 被吃掉变成 `D:Editroom`，安装器写坏注册表 InstallLocation 且静默重装会卡住）。装完 `D:\Editroom\Editroom.exe`（201MB）、`Uninstall Editroom.exe`、桌面 `Editroom.lnk`、开始菜单 `Editroom.lnk`、HKCU Uninstall 项 `Editroom 1.0.0`。
+- 安装版实测：MCP 47920 起来、44 工具；userData 仍是 `%APPDATA%\editroom-windows`（与 dev 版共用 settings.json）。
+- **最终端到端演示（安装版，MCP 驱动）** `magic-demo/out/final_demo.mp4`（11.5s，640×360@30，h264+aac，2.4MB，-16.2 LUFS）：
+  素材 = 真实 MV 截图 + testsrc 测试源 + 真实歌曲片段(20s 从 MV_zhuang_v6 抽)。
+  流程 = `import_media` → `tag_media`（3 个视觉素材全部打上中英标签，音频被正确跳过）→ `search_media(shows:"彩条")` 命中 shot1、`shows:"昏暗"` 命中 real_frame（按内容而非文件名）→ `separate_vocals`（Demucs htdemucs cuda，59s 出 vocals/accompaniment，安装版实测）→ 时间线：V1 图片 0-6s，V2 shot1 4-8s(wipe 1s)，V3 shot2 7.5-11.5s(dissolve 0.5s)，标题 "Editroom Windows · 成品演示" 0.8-3.8s，A1 用人声轨 0-11.5s → `set_eq(clearerVoice)` → `even_audio_levels(target -16)`（实测 measured -16.0 LUFS → gain 0）→ `export`。
+  验证：4.25/4.5/4.75s 采样确认 wipe 硬边从右往左扫过；1.5s 帧目视确认标题与竖屏素材居中；4.5s 帧目视确认左=真实昏暗室内、右=彩条测试图（转场中态）；整片 ebur128 = -16.2 LUFS。
+- 期间发现并修：`move_clip` 省略 `start` 时 `Number(undefined)-clip.start = NaN` 会把 clip.start 写成 NaN（get_project 显示 null）→ renderer `case 'move_clip'` 改为缺省取当前 clip.start；已重新打包并重装。
+- 已知未实测评测项：`tag_media` 默认端点（本机 llama-server `http://127.0.0.1:8080/v1`）当日因 ComfyUI 任务长期占满 3070 显存/队列 busy 无法启动，测试临时把 `%APPDATA%\editroom-windows\settings.json` 的 vision 配置指到 opencode-go `qwen3.8-flash`（带 `visionHeaders: x-opencode-session`）。要改回本地：把 `visionBaseUrl` 改回 `http://127.0.0.1:8080/v1`、清空 `visionModel/visionApiKey/visionHeaders`，并先启 `Desktop\start-llm.bat`。
