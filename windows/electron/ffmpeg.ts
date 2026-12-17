@@ -520,29 +520,82 @@ export function startExportProject(
             chain.push(`fade=t=out:st=${fadeOutSt.toFixed(3)}:d=${clip.fadeOut.toFixed(3)}:alpha=1`);
           }
 
-          // Transition In approximation on overlay alpha / dip to black
-          if (clip.transitionIn && clip.transitionIn.duration > 0.02) {
-            const td = Math.min(visDur, clip.transitionIn.duration);
-            if (clip.transitionIn.kind === 'dissolve' || clip.transitionIn.kind === 'wipe') {
-              chain.push(`fade=t=in:st=0:d=${td.toFixed(3)}:alpha=1`);
-            } else if (clip.transitionIn.kind === 'dipToBlack') {
-              chain.push(`fade=t=in:st=0:d=${td.toFixed(3)}:alpha=0`);
+          // Transition In — must match the preview compositor (WebGLCompositor.drawVisualClip):
+          // the transition plays over the first `duration` seconds of the clip, over whatever is
+          // underneath (lower tracks / base canvas):
+          //   dissolve   : alpha *= p                     -> fade in alpha
+          //   dipToBlack : rgb *= p (alpha untouched)     -> fade colour from black
+          //   wipe       : hard edge at x = 1-p, clip discarded left of it -> right-to-left reveal
+          const trans = clip.transitionIn;
+          let wipeEnd = -1;
+          let wipeP0 = 0;
+          if (trans && trans.duration > 0.02) {
+            // transition window in timeline time is [clip.start, clip.start + duration);
+            // convert to this export segment's local time (0 = visStart)
+            const tl0 = clip.start - visStart; // <= 0
+            const tl1 = Math.min(clip.start + trans.duration, visEnd) - visStart;
+            if (tl1 > 0.02) {
+              if (trans.kind === 'wipe') {
+                wipeEnd = tl1;
+                wipeP0 = Math.max(0, -tl0 / trans.duration);
+              } else {
+                const td = tl1;
+                if (trans.kind === 'dissolve') {
+                  chain.push(`fade=t=in:st=0:d=${td.toFixed(4)}:alpha=1`);
+                } else if (trans.kind === 'dipToBlack') {
+                  chain.push(`fade=t=in:st=0:d=${td.toFixed(4)}:alpha=0`);
+                }
+              }
             }
           }
 
-          // Shift PTS to clip timeline position
-          chain.push(`setpts=PTS+${offsetOnOut.toFixed(4)}/TB`);
-
-          const clipLabel = `[vc_${ti}_${ci}]`;
-          filterParts.push(`[${srcInputIdx}:v]${chain.join(',')}${clipLabel}`);
-
           const ox = Math.round((outW - scaledW) / 2 + (clip.transform?.x ?? 0) * outW);
           const oy = Math.round((outH - scaledH) / 2 + (clip.transform?.y ?? 0) * outH);
-          const nextOutLabel = `[v_comp_${ti}_${ci}]`;
-          filterParts.push(
-            `${currentVideoLabel}${clipLabel}overlay=x=${ox}:y=${oy}:enable='between(t,${offsetOnOut.toFixed(4)},${(offsetOnOut + visDur).toFixed(4)})':eof_action=pass${nextOutLabel}`
-          );
-          currentVideoLabel = nextOutLabel;
+          const overlayOpts = (from: number, to: number) =>
+            `overlay=x=${ox}:y=${oy}:enable='between(t,${from.toFixed(4)},${to.toFixed(4)})':eof_action=pass`;
+
+          if (wipeEnd > 0.02) {
+            // Real wipe: reveal the clip with a moving hard alpha edge during [0, wipeEnd),
+            // then overlay the remainder normally. geq only runs on the short head segment.
+            const dur = trans!.duration.toFixed(4);
+            const preLabel = `[vpre_${ti}_${ci}]`;
+            filterParts.push(`[${srcInputIdx}:v]${chain.join(',')}${preLabel}`);
+            const hasMain = wipeEnd < visDur - 0.01;
+            const wipeSrc = `[vw_${ti}_${ci}]`;
+            if (hasMain) {
+              filterParts.push(`${preLabel}split=2${wipeSrc}[vm_${ti}_${ci}]`);
+            } else {
+              filterParts.push(`${preLabel}null${wipeSrc}`);
+            }
+            const wipeExpr = `if(gte(X,W*(1-clip(T/${dur}+${wipeP0.toFixed(6)},0,1))),alpha(X,Y),0)`;
+            const wOut = `[v_wipe_${ti}_${ci}]`;
+            filterParts.push(
+              `${wipeSrc}format=rgba,trim=0:${wipeEnd.toFixed(4)},setpts=PTS-STARTPTS,` +
+                `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${wipeExpr}',` +
+                `setpts=PTS+${offsetOnOut.toFixed(4)}/TB${wOut}`
+            );
+            let cur = `[v_comp_${ti}_${ci}a]`;
+            filterParts.push(`${currentVideoLabel}${wOut}${overlayOpts(offsetOnOut, offsetOnOut + wipeEnd)}${cur}`);
+            if (hasMain) {
+              const mOut = `[v_main_${ti}_${ci}]`;
+              filterParts.push(
+                `[vm_${ti}_${ci}]trim=start=${wipeEnd.toFixed(4)},setpts=PTS-STARTPTS,` +
+                  `setpts=PTS+${(offsetOnOut + wipeEnd).toFixed(4)}/TB${mOut}`
+              );
+              const comp2 = `[v_comp_${ti}_${ci}b]`;
+              filterParts.push(`${cur}${mOut}${overlayOpts(offsetOnOut + wipeEnd, offsetOnOut + visDur)}${comp2}`);
+              cur = comp2;
+            }
+            currentVideoLabel = cur;
+          } else {
+            // Shift PTS to clip timeline position
+            chain.push(`setpts=PTS+${offsetOnOut.toFixed(4)}/TB`);
+            const clipLabel = `[vc_${ti}_${ci}]`;
+            filterParts.push(`[${srcInputIdx}:v]${chain.join(',')}${clipLabel}`);
+            const nextOutLabel = `[v_comp_${ti}_${ci}]`;
+            filterParts.push(`${currentVideoLabel}${clipLabel}${overlayOpts(offsetOnOut, offsetOnOut + visDur)}${nextOutLabel}`);
+            currentVideoLabel = nextOutLabel;
+          }
         }
       }
 
