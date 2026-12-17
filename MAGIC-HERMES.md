@@ -6,7 +6,8 @@ Windows 版没有这个 UI 入口；等价能力 = **Hermes 作为大脑 + Editr
 ## 接线（一次性，已完成）
 
 - Editroom 启动时在 `http://127.0.0.1:47920/mcp` 开 MCP 服务器（HTTP JSON-RPC，127.0.0.1-only，无鉴权）。
-- Hermes 侧已注册纯 MCP 服务器 `editroom` → 40 个工具以 `mcp__editroom__*` 名字出现在延迟工具目录里（`tool_search` / `tool_describe` / `tool_call` 使用）。
+- Hermes 侧已注册纯 MCP 服务器 `editroom` → **44 个工具**以 `mcp__editroom__*` 名字出现在延迟工具目录里（`tool_search` / `tool_describe` / `tool_call` 使用）。
+- 新增工具：`tag_media`（画面内容打标）、`set_eq`（3 段 EQ）、`even_audio_levels`（EBU R128 音量均衡）、`separate_vocals`（Demucs 人声/伴奏分离）。
 - 前提：**Editroom 桌面程序必须开着**（MCP 服务器进程内嵌在 Electron 主进程）。
 - 自检：`node D:\ai-projects\editroom-windows\scripts\mcp_smoke.mjs` → 打印 server / tools: 40 / smoke OK。
 
@@ -36,3 +37,12 @@ Hermes 经 MCP 调用链：
 - MCP 只绑 127.0.0.1 且**无鉴权**：本机任何进程都能控时间线（单用户桌面使用可接受；不要暴露到网络）。
 - 没有应用内聊天框 / 没有 Apple Intelligence：所有"Magic"对话都走 Hermes。
 - 工具调用在服务器内串行排队（确定性优先）；一次导出是同步等待，长片请留意 60s 级工具超时窗口（`invokeRendererMcp` 60s；`export` 走独立路径，实测 8s 片约 1–2s）。
+
+## M3/M4 用法补充（2026-12-17）
+
+- **打标**：`import_media` 之后调 `tag_media`（或 `tag_media {asset_ids:[...], force:true}`），每个视频/图片素材出 15–30 个中英关键词（存 `asset.contentTags`，`get_project` 里可见），之后 `search_media {shows:"蓝色"}` / `shows:"渐变"` 都能命中内容而不是文件名。
+  - 端点配置在 userData `settings.json`：`visionBaseUrl`（默认 `http://127.0.0.1:8080/v1` = 本机 llama-server + Qwen3.5-9B + mmproj）、`visionModel`（空=自动取 /models 第一个）、`visionApiKey`、`visionHeaders`。也可指任何 OpenAI 兼容视觉服务（如 opencode-go `qwen3.8-flash`，需 headers 带 `x-opencode-session`）。
+- **EQ**：`set_eq {clip_id, preset:"clearerVoice"|"backgroundMusic"}` 或 `{clip_id, low:-3, mid:4, high:2}` / `{enabled:false}`。导出与预览同频段（110Hz / 1kHz / 8kHz）。
+- **响度均衡**：`even_audio_levels {target_lufs:-16}` → 逐 audio clip 测 EBU R128，返回 measured_lufs / gain_db_before / gain_db_after 并写入 `gainDB`。
+- **人声分离**：`separate_vocals {asset_id}` → 用 `.venv-demucs` 跑 htdemucs，自动导入 `..._vocals.wav` / `..._accompaniment.wav` 为新素材（返回 stem ids），再 `add_clip` 用哪一轨都行。耗时参考：15s 音频 cuda 首跑含模型下载 ~127s。
+- **助手脚本**：`node scripts/mcp_call.mjs <tool> '<json>'` 可直接手工调任意工具（M5 端到端演示用它）；`node scripts/mcp_smoke.mjs` 自检（≥41 工具）。
