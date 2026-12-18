@@ -142,7 +142,8 @@ void main() {
   float layerA = clamp(col.a * uAlpha * wipeMask, 0.0, 1.0);
   vec3 layer = col.rgb;
   if (uUseBase == 1) {
-    vec3 base = texture(uBaseTex, vUv).rgb;
+    // uBaseTex is the previous ping-pong FBO, which is vertically flipped: sample with V inverted.
+    vec3 base = texture(uBaseTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;
     vec3 blended = blendPixels(base, layer, uBlendMode);
     float k = clamp(layerA * uBlendOpacity, 0.0, 1.0);
     fragColor = vec4(mix(base, blended, k), 1.0);
@@ -159,7 +160,10 @@ layout(location = 1) in vec2 aUv;
 out vec2 vUv;
 void main() {
   gl_Position = vec4(aPos, 0.0, 1.0);
-  vUv = aUv;
+  // Scene layers are rendered into an offscreen FBO, which stores the image vertically flipped
+  // relative to the video texture convention (FBO v=1 is screen top). Flip V when blitting back
+  // to the default framebuffer so the preview is upright.
+  vUv = vec2(aUv.x, 1.0 - aUv.y);
 }
 `;
 
