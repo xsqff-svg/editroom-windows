@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Captions, Film, FolderOpen, FolderPlus, Image as ImageIcon, Music, Plus, Search, Trash2 } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
 import { MediaAsset } from '../shared/types';
@@ -30,14 +30,55 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
     setStatusMsg(t('lib.importing'));
     try {
       const assets = await window.editroom.importFiles(paths);
-      if (assets.length > 0) registerAssets(assets);
-      setStatusMsg(null);
+      if (assets.length > 0) {
+        registerAssets(assets);
+        setStatusMsg(null);
+      } else {
+        setStatusMsg(t('lib.importFailed'));
+      }
     } catch (err: any) {
       setStatusMsg(err?.message || t('lib.importFailed'));
     } finally {
       setImporting(false);
     }
   };
+
+  const importPathsRef = useRef(importPaths);
+  importPathsRef.current = importPaths;
+
+  const handleDroppedFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (!files.length) return;
+    const paths = files
+      .map((f) => window.editroom?.getPathForFile?.(f) || (f as any).path || '')
+      .filter(Boolean);
+    if (!paths.length) {
+      setStatusMsg(t('lib.importFailed'));
+      return;
+    }
+    await importPaths(paths);
+  };
+
+  // Accept media files dropped anywhere in the window, not only inside the library panel.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    const onWindowDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    };
+    const onWindowDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer?.files?.length) void handleDroppedFiles(e.dataTransfer.files);
+    };
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('drop', onWindowDrop);
+    return () => {
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+    };
+  }, []);
 
   const handlePickFiles = async () => {
     const paths = await window.editroom?.openMediaDialog();
@@ -172,11 +213,9 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
       onDragLeave={() => setDropActive(false)}
       onDrop={async (e) => {
         e.preventDefault();
+        e.stopPropagation();
         setDropActive(false);
-        const files = Array.from(e.dataTransfer.files)
-          .map((f) => (f as any).path as string)
-          .filter(Boolean);
-        if (files.length) await importPaths(files);
+        if (e.dataTransfer?.files?.length) await handleDroppedFiles(e.dataTransfer.files);
       }}
       style={{
         width,

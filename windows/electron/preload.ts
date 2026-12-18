@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { AppSettings, ExportOptions, MediaAsset, Project } from '../src/shared/types';
 
 export interface EditroomBridge {
@@ -23,6 +23,7 @@ export interface EditroomBridge {
   readFontFile: (filePath: string) => Promise<Uint8Array>;
 
   importFiles: (paths: string[]) => Promise<MediaAsset[]>;
+  getPathForFile: (file: File) => string;
   ensureReversedAudio: (filePath: string) => Promise<string | null>;
   checkMediaPaths: (paths: string[]) => Promise<boolean[]>;
   locateMediaFile: () => Promise<string | null>;
@@ -73,6 +74,14 @@ const api: EditroomBridge = {
   readFontFile: (filePath) => ipcRenderer.invoke('fonts:read', filePath),
 
   importFiles: (paths) => ipcRenderer.invoke('media:import', paths),
+  // Electron 32+ removed File.path; resolve Explorer drag-drop paths through webUtils.
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || (file as any).path || '';
+    } catch {
+      return (file as any).path || '';
+    }
+  },
   ensureReversedAudio: (filePath) => ipcRenderer.invoke('media:ensureReversedAudio', filePath),
   checkMediaPaths: (paths) => ipcRenderer.invoke('media:checkPaths', paths),
   locateMediaFile: () => ipcRenderer.invoke('dialog:locateMedia'),

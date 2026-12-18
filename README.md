@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 同步原版 1.3.7–1.3.10（Grain/Blend、多选倒放/整组倒放、remove_range、按节复制粘贴与移除效果、标签拖拽、字幕/均衡器完善）后的重新打包版）：ee076e4fd7673804b4d40b422aaf2501abac81c4ae4fc968bf67215d35f797bd
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 同步原版 1.3.7–1.3.10（Grain/Blend、多选倒放/整组倒放、remove_range、按节复制粘贴与移除效果、标签拖拽、字幕/均衡器完善）后的重新打包版）：2e9add156e45696d66014ddd2dcde954fe27f4cb099326e515b513eb10f57aff
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
