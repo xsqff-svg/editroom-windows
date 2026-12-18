@@ -10,6 +10,7 @@ export type TrackKind = 'video' | 'audio';
 export interface Track {
   id: string;
   kind: TrackKind;
+  name?: string;
   hidden: boolean;
   muted: boolean;
   gainDB: number;
@@ -33,6 +34,86 @@ export interface TextShadow {
   opacity: number;
   blur: number;
   distance: number;
+  angle?: number; // degrees clockwise from straight up; nil/180 = straight down
+}
+
+export type BlendMode =
+  | 'normal'
+  | 'darken'
+  | 'multiply'
+  | 'color_burn'
+  | 'linear_burn'
+  | 'lighten'
+  | 'screen'
+  | 'color_dodge'
+  | 'add'
+  | 'overlay'
+  | 'soft_light'
+  | 'hard_light'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity';
+
+export const BLEND_MODES: BlendMode[] = [
+  'normal',
+  'darken',
+  'multiply',
+  'color_burn',
+  'linear_burn',
+  'lighten',
+  'screen',
+  'color_dodge',
+  'add',
+  'overlay',
+  'soft_light',
+  'hard_light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+];
+
+export const BLEND_MODE_GROUPS: BlendMode[][] = [
+  ['normal'],
+  ['darken', 'multiply', 'color_burn', 'linear_burn'],
+  ['lighten', 'screen', 'color_dodge', 'add'],
+  ['overlay', 'soft_light', 'hard_light'],
+  ['difference', 'exclusion'],
+  ['hue', 'saturation', 'color', 'luminosity'],
+];
+
+/** How a clip's picture combines with the tracks under it (Photoshop-style layer blend). */
+export interface ClipBlend {
+  on: boolean;
+  mode: BlendMode;
+  opacity: number; // 0..100
+}
+
+export const DEFAULT_BLEND: ClipBlend = { on: true, mode: 'screen', opacity: 100 };
+
+/** Film grain: new pattern every frame, strongest in the midtones, optional colour dye clouds. */
+export interface FilmGrain {
+  on: boolean;
+  amount: number; // 0..100 (45 = fine cinematic grain)
+  size: number; // 0..100
+  roughness: number; // 0..100
+  chroma: number; // 0..100 (0 = black & white grain)
+}
+
+export const DEFAULT_GRAIN: FilmGrain = { on: true, amount: 45, size: 30, roughness: 10, chroma: 10 };
+
+export function blendIsActive(blend?: ClipBlend | null): boolean {
+  if (!blend || !blend.on) return false;
+  return !(blend.mode === 'normal' && blend.opacity >= 99.999);
+}
+
+export function grainIsActive(grain?: FilmGrain | null): boolean {
+  return Boolean(grain && grain.on && grain.amount > 0.001);
 }
 
 export interface TextStyle {
@@ -46,6 +127,7 @@ export interface TextStyle {
   y: number; // 0..1
   outline?: TextOutline;
   shadow?: TextShadow;
+  tracking?: number; // extra letter spacing as % of font size
 }
 
 export type FadeCurve = 'linear' | 'easeIn' | 'easeOut' | 'smooth';
@@ -96,16 +178,20 @@ export interface SpeedRamp {
 
 /** Per-clip equalizer (dB). low = low-shelf @110 Hz, mid = peaking @1 kHz, high = high-shelf @8 kHz. */
 export interface ClipEQ {
-  preset?: 'custom' | 'clearerVoice' | 'backgroundMusic';
+  preset?: 'custom' | 'clearerVoice' | 'backgroundMusic' | 'fuller' | 'crisper' | 'phoneCall';
   low: number;
   mid: number;
   high: number;
+  cutRumble?: boolean;
   enabled?: boolean;
 }
 
 export const EQ_PRESETS: Record<string, ClipEQ> = {
-  clearerVoice: { preset: 'clearerVoice', low: -5, mid: 4, high: 3, enabled: true },
+  clearerVoice: { preset: 'clearerVoice', low: -5, mid: 4, high: 3, cutRumble: true, enabled: true },
   backgroundMusic: { preset: 'backgroundMusic', low: 2, mid: -3, high: -4, enabled: true },
+  fuller: { preset: 'fuller', low: 3, mid: -1, high: -3, enabled: true },
+  crisper: { preset: 'crisper', low: -1, mid: 1, high: 4, enabled: true },
+  phoneCall: { preset: 'phoneCall', low: -12, mid: 4, high: -12, cutRumble: true, enabled: true },
 };
 
 /** Effective EQ gains in dB (zeros when missing / bypassed). Clamped to ±15 dB. */
@@ -140,6 +226,8 @@ export interface Clip {
   ramp?: SpeedRamp;
   eq?: ClipEQ;
   captioned?: boolean;
+  grain?: FilmGrain;
+  blend?: ClipBlend;
 }
 
 export type MediaKind = 'video' | 'audio' | 'image';
@@ -220,6 +308,11 @@ export interface CaptionStyle {
   size: number; // 28..140 (relative to 1080p)
   position: number; // 0.1..0.95
   highlight: boolean;
+  fontName?: string;
+  tracking?: number; // extra letter spacing as % of font size
+  shadow?: TextShadow;
+  align?: 'left' | 'center' | 'right';
+  x?: number; // 0..1 across frame; nil uses resting position for the alignment
 }
 
 export interface Project {

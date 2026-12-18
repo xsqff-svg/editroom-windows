@@ -23,6 +23,10 @@ export interface EditroomBridge {
   readFontFile: (filePath: string) => Promise<Uint8Array>;
 
   importFiles: (paths: string[]) => Promise<MediaAsset[]>;
+  ensureReversedAudio: (filePath: string) => Promise<string | null>;
+  checkMediaPaths: (paths: string[]) => Promise<boolean[]>;
+  locateMediaFile: () => Promise<string | null>;
+  findSiblings: (dir: string, names: string[]) => Promise<Record<string, string>>;
   ensureProxy: (filePath: string) => Promise<string | null>;
   analyzeBeats: (filePath: string) => Promise<MediaAsset['beats'] | null>;
   checkWhisper: () => Promise<{ available: boolean; kind: string; detail: string }>;
@@ -69,6 +73,10 @@ const api: EditroomBridge = {
   readFontFile: (filePath) => ipcRenderer.invoke('fonts:read', filePath),
 
   importFiles: (paths) => ipcRenderer.invoke('media:import', paths),
+  ensureReversedAudio: (filePath) => ipcRenderer.invoke('media:ensureReversedAudio', filePath),
+  checkMediaPaths: (paths) => ipcRenderer.invoke('media:checkPaths', paths),
+  locateMediaFile: () => ipcRenderer.invoke('dialog:locateMedia'),
+  findSiblings: (dir, names) => ipcRenderer.invoke('media:findSiblings', { dir, names }),
   ensureProxy: (filePath) => ipcRenderer.invoke('media:ensureProxy', filePath),
   analyzeBeats: (filePath) => ipcRenderer.invoke('media:analyzeBeats', filePath),
   checkWhisper: () => ipcRenderer.invoke('whisper:check'),

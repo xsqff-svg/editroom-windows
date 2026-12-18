@@ -52,7 +52,7 @@ function def(
 export const MCP_INSTRUCTIONS =
   'Editroom is a video editor. Times are in seconds. Video tracks are V1, V2, ... (V1 is bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... ' +
   'A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. Placing, moving or trimming over another clip on the same track overwrites what is underneath. ' +
-  'Start with get_project and list_media; list_fonts lists available title fonts (system + imported); analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
+  'Start with get_project and list_media; list_fonts lists available title fonts (system + imported); analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_effects adds film grain and Photoshop-style blend modes; set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; remove_range takes a stretch of time out of the whole sequence; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
   'Each edit creates one undo step and can be undone with history.';
 
 export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
@@ -130,6 +130,11 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     clip_ids: { type: 'array', items: { type: 'string' }, description: 'Clip ids to delete.' },
     ripple: bool('Close left-behind gaps (default false).'),
   }, ['clip_ids']),
+  def('remove_range', 'Remove a stretch of time', 'Takes [start, end) out of the sequence and closes the gap on every unlocked track (or only the named tracks). Clips crossing boundaries are trimmed/split; everything after shifts left to stay in sync.', {
+    start: num('Where the stretch starts, in seconds (>= 0).'),
+    end: num('Where it ends, in seconds (> start + 1 frame).'),
+    tracks: { type: 'array', items: { type: 'string' }, description: 'Only these tracks (V1, A1...). Default: every unlocked track.' },
+  }, ['start', 'end']),
   def('duplicate_clip', 'Duplicate clip', 'Duplicates a clip (and linked partner).', {
     clip_id: str('Clip id.'),
     start: num('Optional target start time.'),
@@ -140,9 +145,11 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
   def('freeze_frame', 'Freeze frame', 'Toggles freeze frame on a video clip.', {
     clip_id: str('Clip id.'),
   }, ['clip_id']),
-  def('reverse_clip', 'Reverse clip', 'Reverses playback direction on a video/audio clip.', {
-    clip_id: str('Clip id.'),
-  }, ['clip_id']),
+  def('reverse_clip', 'Reverse clip', 'Reverses playback on one clip (or several, with linked audio); as_group also mirrors their order in time.', {
+    clip_id: str('Clip id (single clip). Omit when passing clip_ids.'),
+    clip_ids: { type: 'array', items: { type: 'string' }, description: 'Several clip ids to reverse together.' },
+    as_group: bool('Also reverse clip order across the selection (Reverse as Group; needs several clips).'),
+  }, []),
   def('set_speed', 'Set speed', 'Sets constant playback speed (0.05..100).', {
     clip_id: str('Clip id.'),
     speed: num('Speed multiplier (1 is normal, 0.5 slow-mo, 2 timelapse).'),
@@ -170,6 +177,18 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     highlights_level: num('-100..100'),
     enabled: bool('Enable or bypass grade.'),
   }, ['clip_ids']),
+  def('set_effects', 'Set grain / blend effects', 'Adds or updates film Grain and Blend mode on visual clips (video, image, solid). Omit keys you do not want to change; pass {remove:true} to take an effect off.', {
+    clip_id: str('Clip id (single clip). Omit when passing clip_ids.'),
+    clip_ids: { type: 'array', items: { type: 'string' }, description: 'Several visual clip ids (applies in one go).' },
+    grain: {
+      type: 'object',
+      description: 'Film grain (video/photos/solids): remove, on, amount (0..100, default 45), size (0..100, default 30), roughness (0..100, default 10), chroma (0..100, default 10; 0 = black & white grain).',
+    },
+    blend: {
+      type: 'object',
+      description: 'Photoshop-style blend with the tracks under this clip: remove, on, mode (normal, darken, multiply, color_burn, linear_burn, lighten, screen, color_dodge, add, overlay, soft_light, hard_light, difference, exclusion, hue, saturation, color, luminosity; default screen), opacity (0..100, default 100). Put the clip on a track above what it blends with.',
+    },
+  }, []),
   def('set_audio', 'Set audio & fades', 'Sets clip gain dB and fade in/out durations.', {
     clip_id: str('Clip id.'),
     gain_db: num('-60..12 dB'),
@@ -222,7 +241,9 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     shadow_color: str('Shadow hex color like #000000.'),
     shadow_opacity: num('Shadow opacity 0..1.'),
     shadow_blur: num('Shadow blur radius relative to 1080p.'),
-    shadow_distance: num('Shadow vertical distance relative to 1080p.'),
+    shadow_distance: num('Shadow distance relative to 1080p.'),
+    shadow_angle: num('Shadow direction in degrees clockwise from straight up (90 = right, 180 = down).'),
+    tracking: num('Extra space between letters, as a percentage of the font size (-50..100).'),
   }, ['clip_id']),
   def('set_solid_color', 'Set solid color', 'Changes a solid clip color.', {
     clip_id: str('Solid clip id.'),
@@ -239,8 +260,9 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
   def('add_track', 'Add track', 'Adds a new video or audio track.', {
     kind: { type: 'string', enum: ['video', 'audio'] },
   }, ['kind']),
-  def('set_track', 'Set track', 'Updates track hidden, muted, solo, locked, or gain_db.', {
+  def('set_track', 'Set track', 'Updates track name, hidden, muted, solo, locked, or gain_db.', {
     track: str('Track name (V1, A1...).'),
+    name: str('New display name for the track (empty restores V1/A1...).'),
     hidden: bool('Hide video track.'),
     muted: bool('Mute audio track.'),
     solo: bool('Solo audio track.'),

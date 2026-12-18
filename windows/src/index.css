@@ -147,3 +147,12 @@ button:disabled {
 .er-pulse {
   animation: er-pulse 1.2s ease-in-out infinite;
 }
+
+.er-section .er-sec-actions {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.er-section:hover .er-sec-actions,
+.er-section:focus-within .er-sec-actions {
+  opacity: 1;
+}

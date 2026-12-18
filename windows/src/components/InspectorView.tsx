@@ -1,13 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { Captions, Copy, Eye, EyeOff, RotateCcw, Scissors, Snowflake, Undo2, Upload } from 'lucide-react';
-import { useEditorStore } from '../store/editorStore';
+import React, { useEffect, useRef, useState } from 'react';
+import { Captions, ClipboardPaste, Copy, Eye, EyeOff, RotateCcw, Scissors, Snowflake, Trash2, Undo2, Upload } from 'lucide-react';
+import { InspectorSectionName, useEditorStore } from '../store/editorStore';
 import { BUILT_IN_LOOKS } from '../shared/colorMath';
 import {
+  BLEND_MODE_GROUPS,
+  BlendMode,
   ColorGrade,
+  DEFAULT_BLEND,
+  DEFAULT_GRAIN,
+  EQ_PRESETS,
   FadeCurve,
   TransitionKind,
+  blendIsActive,
   createDefaultColorGrade,
   formatDB,
+  grainIsActive,
 } from '../shared/types';
 import { ColorWheel } from './ColorWheel';
 import { I18nKey, useI18n } from '../shared/i18n';
@@ -18,7 +25,7 @@ const Section: React.FC<{ title: string; right?: React.ReactNode; children: Reac
   right,
   children,
 }) => (
-  <div style={{ borderBottom: '1px solid var(--er-stroke)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+  <div className="er-section" style={{ borderBottom: '1px solid var(--er-stroke)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
       <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--er-text-dim)', letterSpacing: 0.4 }}>
         {title}
@@ -28,6 +35,78 @@ const Section: React.FC<{ title: string; right?: React.ReactNode; children: Reac
     {children}
   </div>
 );
+
+const SectionActions: React.FC<{
+  section: InspectorSectionName;
+  onRemove?: () => void;
+  canRemove?: boolean;
+  copyTitle?: string;
+}> = ({ section, onRemove, canRemove = true, copyTitle }) => {
+  const { t } = useI18n();
+  const copiedSection = useEditorStore((s) => s.copiedSection);
+  const hasSelection = useEditorStore((s) => s.selectedClipIds.length > 0);
+  const copySection = useEditorStore((s) => s.copySection);
+  const pasteSection = useEditorStore((s) => s.pasteSection);
+  return (
+    <div className="er-sec-actions" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          copySection(section);
+        }}
+        title={t('ins.copySection')}
+        style={{ color: 'var(--er-text-dim)', padding: 2 }}
+      >
+        <Copy size={12} />
+      </button>
+      {copiedSection && hasSelection && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            pasteSection();
+          }}
+          title={`${t('ins.pasteSection')} (${copiedSection.section})`}
+          style={{ color: 'var(--er-text-dim)', padding: 2 }}
+        >
+          <ClipboardPaste size={12} />
+        </button>
+      )}
+      {onRemove && canRemove && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          title={t('ins.removeSection')}
+          style={{ color: 'var(--er-text-dim)', padding: 2 }}
+        >
+          <Trash2 size={12} />
+        </button>
+      )}
+    </div>
+  );
+};
+
+const BLEND_LABELS: Record<BlendMode, string> = {
+  normal: '正常 Normal',
+  darken: '变暗 Darken',
+  multiply: '正片叠底 Multiply',
+  color_burn: '颜色加深 Color Burn',
+  linear_burn: '线性加深 Linear Burn',
+  lighten: '变亮 Lighten',
+  screen: '滤色 Screen',
+  color_dodge: '颜色减淡 Color Dodge',
+  add: '相加 Add',
+  overlay: '叠加 Overlay',
+  soft_light: '柔光 Soft Light',
+  hard_light: '强光 Hard Light',
+  difference: '差值 Difference',
+  exclusion: '排除 Exclusion',
+  hue: '色相 Hue',
+  saturation: '饱和度 Saturation',
+  color: '颜色 Color',
+  luminosity: '明度 Luminosity',
+};
 
 const SliderRow: React.FC<{
   label: string;
@@ -85,6 +164,14 @@ export const InspectorView: React.FC = () => {
   const project = useEditorStore((s) => s.activeProject());
   const selectedIds = useEditorStore((s) => s.selectedClipIds);
   const copiedGrade = useEditorStore((s) => s.copiedGrade);
+  const copiedSection = useEditorStore((s) => s.copiedSection);
+  const setGrain = useEditorStore((s) => s.setGrain);
+  const setBlend = useEditorStore((s) => s.setBlend);
+  const previewBlend = useEditorStore((s) => s.previewBlend);
+  const copySection = useEditorStore((s) => s.copySection);
+  const pasteSection = useEditorStore((s) => s.pasteSection);
+  const removeSection = useEditorStore((s) => s.removeSection);
+  const reverseSelected = useEditorStore((s) => s.reverseSelected);
 
   const setSequence = useEditorStore((s) => s.setSequence);
   const setTransform = useEditorStore((s) => s.setTransform);
@@ -96,6 +183,7 @@ export const InspectorView: React.FC = () => {
   const copyGrade = useEditorStore((s) => s.copyGrade);
   const pasteGrade = useEditorStore((s) => s.pasteGrade);
   const setAudio = useEditorStore((s) => s.setAudio);
+  const setEq = useEditorStore((s) => s.setEq);
   const detachAudio = useEditorStore((s) => s.detachAudio);
   const setTransition = useEditorStore((s) => s.setTransition);
   const setTitleStyle = useEditorStore((s) => s.setTitleStyle);
@@ -109,9 +197,12 @@ export const InspectorView: React.FC = () => {
 
   const [fontCatalog, setFontCatalog] = useState<FontCatalog | null>(null);
   const [fontMsg, setFontMsg] = useState<string | null>(null);
+  const [blendOpen, setBlendOpen] = useState(false);
+  const [blendHover, setBlendHover] = useState<BlendMode | null>(null);
+  const blendBeforeHover = useRef<typeof clip extends undefined ? never : any>(null);
 
   useEffect(() => {
-    if (clip?.kind !== 'text') return;
+    if (clip?.kind !== 'text' && project.captions.length === 0) return;
     let alive = true;
     getFontCatalog(true)
       .then((cat) => {
@@ -125,7 +216,7 @@ export const InspectorView: React.FC = () => {
     return () => {
       alive = false;
     };
-  }, [clip?.kind]);
+  }, [clip?.kind, project.captions.length]);
 
   const handleImportFont = async () => {
     if (!clip || clip.kind !== 'text') return;
@@ -268,6 +359,65 @@ export const InspectorView: React.FC = () => {
                   {t('ins.visible')}
                 </label>
               </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <select
+                  value={project.captionStyle.fontName || ''}
+                  onChange={(e) => {
+                    const fam = e.target.value;
+                    if (fam) void ensureFontFamilyLoaded(fam);
+                    updateCaptionStyle({ fontName: fam || undefined });
+                  }}
+                  style={{ flex: 1, minWidth: 0, height: 24, background: 'var(--er-field)', color: 'var(--er-text)', border: '1px solid var(--er-stroke)', borderRadius: 6, fontSize: 11.5, padding: '0 6px' }}
+                >
+                  <option value="">Segoe UI</option>
+                  {(fontCatalog?.system ?? []).map((f) => (
+                    <option key={`cs-${f}`} value={f}>{f}</option>
+                  ))}
+                  {(fontCatalog?.custom ?? []).map((f) => (
+                    <option key={`cc-${f.file}`} value={f.family}>{f.family}</option>
+                  ))}
+                </select>
+              </div>
+              <SliderRow
+                label={t('ins.tracking')}
+                value={project.captionStyle.tracking ?? 0}
+                min={-50}
+                max={100}
+                step={1}
+                display={`${project.captionStyle.tracking ?? 0}%`}
+                onChange={(v) => updateCaptionStyle({ tracking: v })}
+              />
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, color: 'var(--er-text-dim)' }}>对齐</span>
+                {(['left', 'center', 'right'] as const).map((a) => (
+                  <button
+                    key={a}
+                    className="er-pill"
+                    onClick={() => updateCaptionStyle({ align: a })}
+                    style={{ fontSize: 10.5, borderColor: (project.captionStyle.align ?? 'center') === a ? 'var(--er-accent)' : 'var(--er-stroke)' }}
+                  >
+                    {a === 'left' ? '左' : a === 'center' ? '中' : '右'}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const cs = project.captionStyle.shadow ?? { on: false, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 0.7, blur: 8, distance: 4, angle: 180 };
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input type="checkbox" checked={cs.on} onChange={(e) => updateCaptionStyle({ shadow: { ...cs, on: e.target.checked } })} />
+                      阴影
+                    </label>
+                    {cs.on && (
+                      <>
+                        <SliderRow label="阴影强度" value={cs.opacity} min={0} max={1} step={0.05} display={`${Math.round(cs.opacity * 100)}%`} onChange={(v) => updateCaptionStyle({ shadow: { ...cs, opacity: v } })} />
+                        <SliderRow label="阴影模糊" value={cs.blur} min={0} max={60} step={1} onChange={(v) => updateCaptionStyle({ shadow: { ...cs, blur: v } })} />
+                        <SliderRow label="阴影距离" value={cs.distance} min={0} max={40} step={1} onChange={(v) => updateCaptionStyle({ shadow: { ...cs, distance: v } })} />
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
               <div style={{ fontSize: 10.5, color: 'var(--er-text-faint)' }}>
                 {project.captions.length} {t('ins.cuesActive')}
               </div>
@@ -300,7 +450,16 @@ export const InspectorView: React.FC = () => {
       }}
     >
       {clip.kind === 'text' && (
-        <Section title={t('ins.title')}>
+        <Section
+          title={t('ins.title')}
+          right={
+            <SectionActions
+              section="titleStyle"
+              onRemove={() => removeSection(selectedIds, 'titleStyle')}
+              canRemove={Boolean(clip.text.outline?.on || clip.text.shadow?.on || clip.text.italic || clip.text.tracking)}
+            />
+          }
+        >
           <textarea
             value={clip.text.string}
             onChange={(e) => setTitleStyle(clip.id, { string: e.target.value })}
@@ -376,6 +535,16 @@ export const InspectorView: React.FC = () => {
             <div style={{ fontSize: 10, color: 'var(--er-text-dim)', wordBreak: 'break-all' }}>{fontMsg}</div>
           )}
           <SliderRow label={t('ins.size')} value={clip.text.size} min={20} max={260} onChange={(v) => setTitleStyle(clip.id, { size: v })} />
+          <SliderRow
+            label={t('ins.tracking')}
+            value={clip.text.tracking ?? 0}
+            min={-20}
+            max={100}
+            step={1}
+            display={`${clip.text.tracking ?? 0}%`}
+            onChange={(v) => setTitleStyle(clip.id, { tracking: v })}
+            onReset={() => setTitleStyle(clip.id, { tracking: undefined })}
+          />
           <SliderRow label={t('ins.xPos')} value={clip.text.x} min={0} max={1} step={0.01} onChange={(v) => setTitleStyle(clip.id, { x: v })} />
           <SliderRow label={t('ins.yPos')} value={clip.text.y} min={0} max={1} step={0.01} onChange={(v) => setTitleStyle(clip.id, { y: v })} />
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -480,6 +649,16 @@ export const InspectorView: React.FC = () => {
                   step={1}
                   onChange={(v) => setTitleStyle(clip.id, { shadow: { ...textShadow, distance: v } })}
                 />
+                <SliderRow
+                  label={t('ins.shadowAngle')}
+                  value={textShadow.angle ?? 180}
+                  min={0}
+                  max={360}
+                  step={1}
+                  display={`${Math.round(textShadow.angle ?? 180)}°`}
+                  onChange={(v) => setTitleStyle(clip.id, { shadow: { ...textShadow, angle: v } })}
+                  onReset={() => setTitleStyle(clip.id, { shadow: { ...textShadow, angle: 180 } })}
+                />
               </>
             )}
           </div>
@@ -504,9 +683,16 @@ export const InspectorView: React.FC = () => {
         <Section
           title={t('ins.transform')}
           right={
-            <button onClick={() => setTransform(clip.id, undefined)} title={t('ins.resetTransform')} style={{ color: 'var(--er-text-dim)' }}>
-              <RotateCcw size={12} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <SectionActions
+                section="transform"
+                onRemove={() => setTransform(clip.id, undefined)}
+                canRemove={Boolean(clip.transform)}
+              />
+              <button onClick={() => setTransform(clip.id, undefined)} title={t('ins.resetTransform')} style={{ color: 'var(--er-text-dim)' }}>
+                <RotateCcw size={12} />
+              </button>
+            </div>
           }
         >
           <SliderRow
@@ -544,7 +730,19 @@ export const InspectorView: React.FC = () => {
       )}
 
       {(clip.kind === 'video' || clip.kind === 'audio') && (
-        <Section title={t('ins.speedTitle')}>
+        <Section
+          title={t('ins.speedTitle')}
+          right={
+            <SectionActions
+              section="speed"
+              onRemove={() => {
+                setSpeed(clip.id, 1);
+                if (clip.ramp) setSpeedRamp(clip.id, { remove: true });
+              }}
+              canRemove={clip.speed !== 1 || Boolean(clip.ramp)}
+            />
+          }
+        >
           <SliderRow
             label={t('ins.speed')}
             value={clip.speed}
@@ -586,6 +784,18 @@ export const InspectorView: React.FC = () => {
             >
               {clip.ramp ? t('ins.clearRamp') : t('ins.slowMoRamp')}
             </button>
+            {selectedIds.length > 1 && (
+              <>
+                <button onClick={() => reverseSelected(false)} className="er-pill" style={{ fontSize: 10.5 }}>
+                  <Undo2 size={11} />
+                  {t('ins.reverseSelected')} ({selectedIds.length})
+                </button>
+                <button onClick={() => reverseSelected(true)} className="er-pill" style={{ fontSize: 10.5 }}>
+                  <Undo2 size={11} />
+                  {t('ins.reverseGroup')}
+                </button>
+              </>
+            )}
           </div>
         </Section>
       )}
@@ -595,11 +805,26 @@ export const InspectorView: React.FC = () => {
           title={t('ins.colorGrade')}
           right={
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button onClick={copyGrade} title={t('ins.copyGradeTip')} style={{ color: 'var(--er-text-dim)' }}>
+              <button
+                onClick={() => {
+                  copyGrade();
+                  copySection('grade');
+                }}
+                title={t('ins.copyGradeTip')}
+                style={{ color: 'var(--er-text-dim)' }}
+              >
                 <Copy size={12} />
               </button>
-              {copiedGrade && (
-                <button onClick={pasteGrade} title={t('ins.pasteGradeTip')} className="er-pill" style={{ height: 18, padding: '0 6px', fontSize: 10 }}>
+              {(copiedGrade || copiedSection) && (
+                <button
+                  onClick={() => {
+                    if (selectedIds.length <= 1) pasteGrade();
+                    pasteSection();
+                  }}
+                  title={t('ins.pasteGradeTip')}
+                  className="er-pill"
+                  style={{ height: 18, padding: '0 6px', fontSize: 10 }}
+                >
                   {t('ins.paste')}
                 </button>
               )}
@@ -692,15 +917,289 @@ export const InspectorView: React.FC = () => {
         </Section>
       )}
 
+      {isVisual && (
+        <Section
+          title={t('ins.grain')}
+          right={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <SectionActions
+                section="grain"
+                onRemove={() => setGrain([clip.id], undefined)}
+                canRemove={Boolean(clip.grain)}
+              />
+              {clip.grain && grainIsActive(clip.grain) && (
+                <button
+                  onClick={() => setGrain([clip.id], { ...clip.grain!, on: !clip.grain!.on })}
+                  title={clip.grain.on ? 'Bypass Grain' : 'Enable Grain'}
+                  style={{ color: clip.grain.on ? 'var(--er-text)' : 'var(--er-text-faint)' }}
+                >
+                  {clip.grain.on ? <Eye size={12} /> : <EyeOff size={12} />}
+                </button>
+              )}
+            </div>
+          }
+        >
+          {!clip.grain ? (
+            <button
+              onClick={() => setGrain([clip.id], { ...DEFAULT_GRAIN })}
+              className="er-pill"
+              style={{ fontSize: 10.5, alignSelf: 'flex-start' }}
+            >
+              + {t('ins.addGrain')}
+            </button>
+          ) : (
+            <>
+              <SliderRow
+                label={t('ins.amount')}
+                value={clip.grain.amount}
+                min={0}
+                max={100}
+                step={1}
+                resetTip={resetTip}
+                onChange={(v) => setGrain([clip.id], { ...clip.grain!, amount: v, on: true })}
+                onReset={() => setGrain([clip.id], { ...clip.grain!, amount: 45 })}
+              />
+              <SliderRow
+                label={t('ins.grainSize')}
+                value={clip.grain.size}
+                min={0}
+                max={100}
+                step={1}
+                resetTip={resetTip}
+                onChange={(v) => setGrain([clip.id], { ...clip.grain!, size: v })}
+                onReset={() => setGrain([clip.id], { ...clip.grain!, size: 30 })}
+              />
+              <SliderRow
+                label={t('ins.roughness')}
+                value={clip.grain.roughness}
+                min={0}
+                max={100}
+                step={1}
+                resetTip={resetTip}
+                onChange={(v) => setGrain([clip.id], { ...clip.grain!, roughness: v })}
+                onReset={() => setGrain([clip.id], { ...clip.grain!, roughness: 10 })}
+              />
+              <SliderRow
+                label={t('ins.chroma')}
+                value={clip.grain.chroma ?? 10}
+                min={0}
+                max={100}
+                step={1}
+                resetTip={resetTip}
+                onChange={(v) => setGrain([clip.id], { ...clip.grain!, chroma: v })}
+                onReset={() => setGrain([clip.id], { ...clip.grain!, chroma: 10 })}
+              />
+            </>
+          )}
+        </Section>
+      )}
+
+      {isVisual && (
+        <Section
+          title={t('ins.blend')}
+          right={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <SectionActions
+                section="blend"
+                onRemove={() => setBlend([clip.id], undefined)}
+                canRemove={Boolean(clip.blend)}
+              />
+              {clip.blend && (
+                <button
+                  onClick={() => setBlend([clip.id], { ...clip.blend!, on: !clip.blend!.on })}
+                  title={clip.blend.on ? 'Bypass Blend' : 'Enable Blend'}
+                  style={{ color: clip.blend.on ? 'var(--er-text)' : 'var(--er-text-faint)' }}
+                >
+                  {clip.blend.on ? <Eye size={12} /> : <EyeOff size={12} />}
+                </button>
+              )}
+            </div>
+          }
+        >
+          {!clip.blend ? (
+            <button
+              onClick={() => setBlend([clip.id], { ...DEFAULT_BLEND })}
+              className="er-pill"
+              style={{ fontSize: 10.5, alignSelf: 'flex-start' }}
+            >
+              + {t('ins.addBlend')}
+            </button>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 11, color: 'var(--er-text-dim)' }}>{t('ins.blendMode')}</span>
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => setBlendOpen((o) => !o)}
+                    className="er-pill"
+                    style={{ fontSize: 10.5, minWidth: 126, justifyContent: 'space-between' }}
+                  >
+                    {BLEND_LABELS[clip.blend.mode]}
+                  </button>
+                  {blendOpen && (
+                    <>
+                      <div
+                        onClick={() => {
+                          if (blendBeforeHover.current && clip.blend) {
+                            previewBlend(clip.id, blendBeforeHover.current);
+                            blendBeforeHover.current = null;
+                          }
+                          setBlendOpen(false);
+                          setBlendHover(null);
+                        }}
+                        style={{ position: 'fixed', inset: 0, zIndex: 40 }}
+                      />
+                      <div
+                        onMouseLeave={() => {
+                          if (blendBeforeHover.current && clip.blend) {
+                            previewBlend(clip.id, blendBeforeHover.current);
+                            blendBeforeHover.current = null;
+                          }
+                          setBlendHover(null);
+                        }}
+                        style={{
+                          position: 'absolute',
+                          right: 0,
+                          top: 28,
+                          zIndex: 41,
+                          background: 'var(--er-panel)',
+                          border: '1px solid var(--er-stroke)',
+                          borderRadius: 6,
+                          padding: 4,
+                          width: 190,
+                          maxHeight: 320,
+                          overflowY: 'auto',
+                          boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                        }}
+                      >
+                        {BLEND_MODE_GROUPS.map((group, gi) => (
+                          <React.Fragment key={gi}>
+                            <div style={{ fontSize: 9.5, textTransform: 'uppercase', color: 'var(--er-text-faint)', padding: '4px 6px 2px' }}>
+                              {gi === 0 ? 'Normal' : gi === 1 ? 'Darken' : gi === 2 ? 'Lighten' : gi === 3 ? 'Contrast' : gi === 4 ? 'Inversion' : 'Component'}
+                            </div>
+                            {group.map((mode) => (
+                              <button
+                                key={mode}
+                                onMouseEnter={() => {
+                                  if (!blendBeforeHover.current) blendBeforeHover.current = clip.blend ?? null;
+                                  setBlendHover(mode);
+                                  previewBlend(clip.id, { ...clip.blend!, mode, on: true });
+                                }}
+                                onClick={() => {
+                                  blendBeforeHover.current = null;
+                                  setBlend([clip.id], { ...clip.blend!, mode, on: true });
+                                  setBlendHover(null);
+                                  setBlendOpen(false);
+                                }}
+                                style={{
+                                  display: 'block',
+                                  width: '100%',
+                                  textAlign: 'left',
+                                  padding: '5px 8px',
+                                  borderRadius: 4,
+                                  fontSize: 11,
+                                  background:
+                                    (blendHover ?? clip.blend?.mode ?? 'normal') === mode ? 'var(--er-accent)' : 'transparent',
+                                  color: (blendHover ?? clip.blend?.mode ?? 'normal') === mode ? '#111' : 'var(--er-text)',
+                                }}
+                              >
+                                {BLEND_LABELS[mode]}
+                              </button>
+                            ))}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+              <SliderRow
+                label={t('ins.blendOpacity')}
+                value={clip.blend.opacity}
+                min={0}
+                max={100}
+                step={1}
+                resetTip={resetTip}
+                display={`${Math.round(clip.blend.opacity)}%`}
+                onChange={(v) => setBlend([clip.id], { ...clip.blend!, opacity: v, on: true })}
+                onReset={() => setBlend([clip.id], { ...clip.blend!, opacity: 100 })}
+              />
+            </>
+          )}
+        </Section>
+      )}
+
+      {clip.kind === 'audio' && (() => {
+        const eq = clip.eq ?? { low: 0, mid: 0, high: 0, preset: 'custom' as const, enabled: false };
+        const patchEq = (patch: Partial<typeof eq>) => setEq(clip.id, { ...eq, ...patch, enabled: true });
+        return (
+          <Section
+            title="均衡器 EQ"
+            right={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <SectionActions section="eq" onRemove={() => removeSection([clip.id], 'eq')} canRemove={Boolean(clip.eq)} />
+                {clip.eq && (
+                  <button
+                    onClick={() => setEq(clip.id, { ...eq, enabled: eq.enabled === false })}
+                    style={{ color: eq.enabled === false ? 'var(--er-text-faint)' : 'var(--er-text)' }}
+                    title={eq.enabled === false ? 'Enable EQ' : 'Bypass EQ'}
+                  >
+                    {eq.enabled === false ? <EyeOff size={12} /> : <Eye size={12} />}
+                  </button>
+                )}
+              </div>
+            }
+          >
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <select
+                value={clip.eq?.preset ?? 'custom'}
+                onChange={(e) => {
+                  const key = e.target.value;
+                  if (key === 'custom' || key === 'none') setEq(clip.id, { ...eq, preset: 'custom' });
+                  else setEq(clip.id, { ...(EQ_PRESETS[key] ?? eq), enabled: true });
+                }}
+                style={{ flex: 1, background: 'var(--er-field)', border: '1px solid var(--er-stroke)', borderRadius: 5, padding: '3px 6px', fontSize: 11 }}
+              >
+                <option value="custom" style={{ background: '#181818' }}>自定义 Custom</option>
+                <option value="clearerVoice" style={{ background: '#181818' }}>人声清晰 Clearer Voice</option>
+                <option value="backgroundMusic" style={{ background: '#181818' }}>背景音乐 Background Music</option>
+                <option value="fuller" style={{ background: '#181818' }}>饱满 Fuller</option>
+                <option value="crisper" style={{ background: '#181818' }}>清脆 Crisper</option>
+                <option value="phoneCall" style={{ background: '#181818' }}>电话音 Phone Call</option>
+              </select>
+              <button className="er-pill" style={{ fontSize: 10.5 }} onClick={() => setEq(clip.id, { ...eq, enabled: true })}>+ 添加</button>
+            </div>
+            {clip.eq && (
+              <>
+                <SliderRow label="低频 110Hz" value={eq.low} min={-15} max={15} step={0.5} display={`${eq.low.toFixed(1)} dB`} onChange={(v) => patchEq({ low: v, preset: 'custom' })} />
+                <SliderRow label="中频 1kHz" value={eq.mid} min={-15} max={15} step={0.5} display={`${eq.mid.toFixed(1)} dB`} onChange={(v) => patchEq({ mid: v, preset: 'custom' })} />
+                <SliderRow label="高频 8kHz" value={eq.high} min={-15} max={15} step={0.5} display={`${eq.high.toFixed(1)} dB`} onChange={(v) => patchEq({ high: v, preset: 'custom' })} />
+                <label style={{ fontSize: 11, color: 'var(--er-text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input type="checkbox" checked={Boolean(eq.cutRumble)} onChange={(e) => patchEq({ cutRumble: e.target.checked })} />
+                  切除低频隆隆声 (80Hz 以下)
+                </label>
+              </>
+            )}
+          </Section>
+        );
+      })()}
+
       <Section
         title={clip.kind === 'audio' ? t('ins.audioFades') : t('ins.fadesTransition')}
         right={
-          clip.linkID ? (
-            <button onClick={() => detachAudio(clip.id)} className="er-pill" style={{ height: 19, padding: '0 7px', fontSize: 10 }}>
-              <Scissors size={10} />
-              {t('ins.detach')}
-            </button>
-          ) : undefined
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <SectionActions
+              section="fades"
+              onRemove={() => setAudio(clip.id, { fadeIn: 0, fadeOut: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear' })}
+              canRemove={clip.fadeIn > 0 || clip.fadeOut > 0}
+            />
+            {clip.linkID ? (
+              <button onClick={() => detachAudio(clip.id)} className="er-pill" style={{ height: 19, padding: '0 7px', fontSize: 10 }}>
+                <Scissors size={10} />
+                {t('ins.detach')}
+              </button>
+            ) : null}
+          </div>
         }
       >
         {clip.kind === 'audio' && (

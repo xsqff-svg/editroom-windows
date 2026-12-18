@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,44 @@ if (process.argv.includes('--mcp')) {
   ]);
 
   let mediaServerBase = '';
+  const execFileAsync = promisify(execFile);
+  const reversedAudioCache = new Map<string, Promise<string | null>>();
+
+  /** Render a cached whole-file reversed WAV for preview playback of reversed audio clips. */
+  function ensureReversedAudio(filePath: string): Promise<string | null> {
+    if (!filePath) return Promise.resolve(null);
+    let key = '';
+    try {
+      const st = fs.statSync(filePath);
+      key = crypto.createHash('sha1').update(`${filePath}:${st.size}:${st.mtimeMs}`).digest('hex').slice(0, 16);
+    } catch {
+      return Promise.resolve(null);
+    }
+    const existing = reversedAudioCache.get(key);
+    if (existing) return existing;
+    const job = (async () => {
+      try {
+        const dir = path.join(app.getPath('userData'), 'cache', 'reversed');
+        fs.mkdirSync(dir, { recursive: true });
+        const out = path.join(dir, `rev_${key}.wav`);
+        if (fs.existsSync(out) && fs.statSync(out).size > 44) return out;
+        const settings = loadSettings();
+        const ff = resolveFFmpeg(settings.ffmpegPath, settings.ffprobePath);
+        const tmp = `${out}.tmp.wav`;
+        await execFileAsync(
+          ff.ffmpeg,
+          ['-y', '-hide_banner', '-loglevel', 'error', '-i', filePath, '-vn', '-filter:a', 'areverse', '-c:a', 'pcm_s16le', tmp],
+          { timeout: 120000, maxBuffer: 1024 * 1024 * 8 }
+        );
+        fs.renameSync(tmp, out);
+        return out;
+      } catch {
+        return null;
+      }
+    })();
+    reversedAudioCache.set(key, job);
+    return job;
+  }
 
   // Local loopback HTTP media server: Chromium's video element cannot reliably seek media
   // served through a custom protocol handler (Range responses break AVCC->AnnexB conversion),
@@ -884,6 +923,30 @@ if (process.argv.includes('--mcp')) {
     });
 
     ipcMain.handle('media:import', (_, paths: string[]) => importMediaPaths(paths));
+    ipcMain.handle('media:ensureReversedAudio', (_, filePath: string) => ensureReversedAudio(filePath));
+    ipcMain.handle('media:checkPaths', (_, paths: string[]) => paths.map((p) => {
+      try { return fs.existsSync(p); } catch { return false; }
+    }));
+    ipcMain.handle('media:findSiblings', (_, { dir, names }: { dir: string; names: string[] }) => {
+      const out: Record<string, string> = {};
+      for (const n of names) {
+        try {
+          const full = path.join(dir, n);
+          if (fs.existsSync(full)) out[n] = full;
+        } catch { /* ignore */ }
+      }
+      return out;
+    });
+    ipcMain.handle('dialog:locateMedia', async () => {
+      const res = await dialog.showOpenDialog(mainWindow!, {
+        properties: ['openFile'],
+        filters: [
+          { name: 'Media Files', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'mxf', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'png', 'jpg', 'jpeg', 'webp'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      });
+      return res.canceled ? null : res.filePaths[0] ?? null;
+    });
     ipcMain.handle('media:ensureProxy', async (_, filePath: string) => {
       try {
         const settings = loadSettings();

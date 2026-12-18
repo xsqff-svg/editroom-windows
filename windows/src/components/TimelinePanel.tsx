@@ -82,6 +82,8 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
     origEnd: number;
   } | null>(null);
   const [snapGuide, setSnapGuide] = useState<number | null>(null);
+  const [editingTrack, setEditingTrack] = useState<string | null>(null);
+  const [trackNameDraft, setTrackNameDraft] = useState('');
 
   const totalDur = Math.max(20, projectDuration(project) + 10);
   const timelineWidth = Math.max(900, Math.ceil(totalDur * pxPerSec));
@@ -366,7 +368,34 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                   justifyContent: 'space-between',
                 }}
               >
-                <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--er-text-dim)' }}>{label}</span>
+                {editingTrack === track.id ? (
+                  <input
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                    value={trackNameDraft}
+                    onChange={(e) => setTrackNameDraft(e.target.value)}
+                    onBlur={() => {
+                      updateTrack(track.id, { name: trackNameDraft.trim() });
+                      setEditingTrack(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                      if (e.key === 'Escape') setEditingTrack(null);
+                    }}
+                    style={{ width: 58, height: 20, fontSize: 11, background: 'var(--er-field)', border: '1px solid var(--er-stroke)', borderRadius: 4, padding: '0 4px' }}
+                  />
+                ) : (
+                  <span
+                    title="双击重命名轨道"
+                    onDoubleClick={() => {
+                      setTrackNameDraft(track.name ?? label);
+                      setEditingTrack(track.id);
+                    }}
+                    style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--er-text-dim)', maxWidth: 70, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'text' }}
+                  >
+                    {track.name || label}
+                  </span>
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   {track.kind === 'video' ? (
                     <button
@@ -590,6 +619,14 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                             splitAt(clip.id, tCut);
                             return;
                           }
+                          if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                            setSelectedClipIds(
+                              selectedIds.includes(clip.id)
+                                ? selectedIds.filter((id) => id !== clip.id)
+                                : [...selectedIds, clip.id]
+                            );
+                            return;
+                          }
                           setSelectedClipIds([clip.id]);
                           const rect = e.currentTarget.getBoundingClientRect();
                           const localX = e.clientX - rect.left;
@@ -653,6 +690,28 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                           {clip.reversed ? ' ◀' : ''}
                           {clip.freeze ? ' ❄' : ''}
                         </span>
+                        {clip.grade && !clip.grade.off && (
+                          <span
+                            title="Graded"
+                            style={{
+                              position: 'relative',
+                              zIndex: 1,
+                              marginLeft: 5,
+                              width: 9,
+                              height: 9,
+                              borderRadius: '50%',
+                              flexShrink: 0,
+                              background: 'conic-gradient(#ff5b4a, #ffd24a, #5be38a, #4ab8ff, #b76bff, #ff5b4a)',
+                              boxShadow: '0 0 0 1px rgba(0,0,0,0.45)',
+                            }}
+                          />
+                        )}
+                        {clip.grain?.on && (
+                          <span title="Film grain" style={{ position: 'relative', zIndex: 1, marginLeft: 4, fontSize: 9, opacity: 0.8 }}>▦</span>
+                        )}
+                        {clip.blend?.on && (
+                          <span title={`Blend: ${clip.blend.mode}`} style={{ position: 'relative', zIndex: 1, marginLeft: 4, fontSize: 9, opacity: 0.8 }}>◐</span>
+                        )}
                       </div>
                     );
                   })}

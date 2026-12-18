@@ -2,11 +2,13 @@ import {
   CaptionCue,
   CaptionStyle,
   Clip,
+  ClipBlend,
   ClipEQ,
   ClipKind,
   ClipTransform,
   ColorGrade,
   FadeCurve,
+  FilmGrain,
   Marker,
   MarkerTint,
   MediaAsset,
@@ -212,7 +214,7 @@ export function addTrack(project: Project, kind: TrackKind): { project: Project;
 export function updateTrack(
   project: Project,
   trackID: string,
-  patch: Partial<Pick<Track, 'hidden' | 'muted' | 'solo' | 'locked' | 'gainDB'>>
+  patch: Partial<Pick<Track, 'hidden' | 'muted' | 'solo' | 'locked' | 'gainDB' | 'name'>>
 ): Project {
   const apply = (t: Track): Track => (t.id === trackID ? { ...t, ...patch } : t);
   return {
@@ -878,3 +880,195 @@ export function updateCaptionStyle(project: Project, patch: Partial<CaptionStyle
     captionStyle: { ...project.captionStyle, ...patch },
   };
 }
+
+export function patchClips(project: Project, ids: Iterable<string>, mutator: (clip: Clip) => Clip): Project {
+  const set = new Set(ids);
+  let changed = false;
+  const clips = project.clips.map((c) => {
+    if (!set.has(c.id)) return c;
+    const next = mutator(c);
+    if (next !== c) changed = true;
+    return next;
+  });
+  return changed ? { ...project, clips } : project;
+}
+
+export function setClipsGrain(project: Project, ids: Iterable<string>, grain: FilmGrain | undefined): Project {
+  return patchClips(project, ids, (c) => (c.kind === 'text' || c.kind === 'audio' ? c : { ...c, grain }));
+}
+
+export function setClipsBlend(project: Project, ids: Iterable<string>, blend: ClipBlend | undefined): Project {
+  return patchClips(project, ids, (c) => (c.kind === 'text' || c.kind === 'audio' ? c : { ...c, blend }));
+}
+
+/**
+ * Reverse playback for every selected clip (and its linked partner when unlocked).
+ * With asGroup, the selection is also reflected in time: first..last is mirrored, keeping
+ * track assignments and offsets, so the whole group plays backwards in reverse order.
+ */
+export function reverseClips(project: Project, clipIDs: Iterable<string>, asGroup = false): Project {
+  const baseIds = unlockedIds(project, linkedClipIds(project, [...clipIDs]));
+  const targets = project.clips.filter((c) => baseIds.has(c.id) && clipPlaysSource(c));
+  if (targets.length === 0) return project;
+  const newReversed = !targets.every((c) => Boolean(c.reversed));
+
+  const placement = new Map<string, { start: number; sourceStart?: number; transitionIn?: Clip['transitionIn'] }>();
+
+  if (asGroup) {
+    const groupIds = baseIds;
+    const group = project.clips.filter((c) => groupIds.has(c.id));
+    if (group.length > 1) {
+      const first = Math.min(...group.map((c) => c.start));
+      const last = Math.max(...group.map((c) => c.start + c.duration));
+      const proposed: Clip[] = group.map((c) => ({ ...c, start: first + (last - (c.start + c.duration)) }));
+      // Refuse if mirroring makes clips overlap on any track.
+      let fits = true;
+      for (const trackId of new Set(proposed.map((c) => c.trackID))) {
+        const list = proposed.filter((c) => c.trackID === trackId).sort((a, b) => a.start - b.start);
+        for (let i = 1; i < list.length; i++) {
+          if (list[i].start < list[i - 1].start + list[i - 1].duration - 1e-6) {
+            fits = false;
+            break;
+          }
+        }
+        if (!fits) break;
+      }
+      if (fits) {
+        for (const c of proposed) {
+          placement.set(c.id, { start: c.start });
+        }
+      }
+    }
+  }
+
+  return {
+    ...project,
+    clips: project.clips.map((c) => {
+      if (!baseIds.has(c.id)) return c;
+      let next: Clip = { ...c };
+      const moved = placement.get(c.id);
+      if (moved) {
+        next.start = moved.start;
+        if (asGroup) next.transitionIn = undefined;
+      }
+      if (clipPlaysSource(c) && Boolean(c.reversed) !== newReversed) {
+        const limit = sourceLimit(project, c);
+        if (limit !== null) {
+          const len = clipSourceLength(c);
+          next.sourceStart = Math.max(0, limit - (c.sourceStart + len));
+        }
+        next.reversed = newReversed;
+      }
+      return next;
+    }),
+  };
+}
+
+/**
+ * Take [start, end) out of the sequence on every unlocked track (or the named tracks) and
+ * close the gap on those tracks. Clips crossing a boundary are trimmed; clips spanning the
+ * whole range are split into a left and right piece; everything after `end` moves left by
+ * (end - start). Locked tracks are left untouched.
+ */
+export function removeRange(project: Project, startRaw: number, endRaw: number, trackNames?: string[]): Project {
+  const a = snapFrame(startRaw, project.fps);
+  const b = snapFrame(endRaw, project.fps);
+  if (!(b > a)) return project;
+  const dur = b - a;
+  const minD = minClipDuration(project) * 0.5;
+
+  const chosenTracks = new Set<string>();
+  if (trackNames && trackNames.length > 0) {
+    for (const name of trackNames) {
+      const tr = getTrackByName(project, name);
+      if (tr && !tr.locked) chosenTracks.add(tr.id);
+    }
+  } else {
+    for (const tr of [...project.videoTracks, ...project.audioTracks]) {
+      if (!tr.locked) chosenTracks.add(tr.id);
+    }
+  }
+  if (chosenTracks.size === 0) return project;
+
+  const newLinkForRight = new Map<string, string>();
+  const nextClips: Clip[] = [];
+
+  for (const c of project.clips) {
+    if (!chosenTracks.has(c.trackID)) {
+      nextClips.push(c);
+      continue;
+    }
+    const cs = c.start;
+    const ce = c.start + c.duration;
+    if (ce <= a) {
+      nextClips.push(c);
+    } else if (cs >= b) {
+      nextClips.push({ ...c, start: Math.max(0, cs - dur) });
+    } else if (cs >= a && ce <= b) {
+      // completely inside removed range: drop
+    } else if (cs < a && ce > b) {
+      // spans the whole range: keep left piece and a shifted right piece
+      const leftDur = a - cs;
+      const rightDur = ce - b;
+      if (leftDur > minD) {
+        nextClips.push({
+          ...c,
+          duration: leftDur,
+          fadeOut: Math.min(c.fadeOut, leftDur),
+        });
+      }
+      if (rightDur > minD) {
+        let rightLink = c.linkID;
+        if (c.linkID) {
+          if (!newLinkForRight.has(c.linkID)) newLinkForRight.set(c.linkID, uid());
+          rightLink = newLinkForRight.get(c.linkID);
+        }
+        const rightSrc = clipPlaysSource(c) ? Math.max(0, clipSourceTime(c, b)) : c.sourceStart;
+        nextClips.push({
+          ...c,
+          id: uid(),
+          linkID: rightLink,
+          start: a,
+          duration: rightDur,
+          sourceStart: rightSrc,
+          fadeIn: Math.min(c.fadeIn, rightDur),
+          transitionIn: undefined,
+        });
+      }
+    } else if (cs < a && ce <= b) {
+      // crosses start only: trim tail
+      const durLeft = a - cs;
+      if (durLeft > minD) {
+        nextClips.push({ ...c, duration: durLeft, fadeOut: Math.min(c.fadeOut, durLeft) });
+      }
+    } else if (cs < b && ce > b) {
+      // crosses end only: trim head, remaining piece moves to a
+      const durRight = ce - b;
+      if (durRight > minD) {
+        const newSrc = clipPlaysSource(c) ? Math.max(0, clipSourceTime(c, b)) : c.sourceStart;
+        nextClips.push({
+          ...c,
+          start: a,
+          duration: durRight,
+          sourceStart: newSrc,
+          fadeIn: Math.min(c.fadeIn, durRight),
+          transitionIn: undefined,
+        });
+      }
+    } else {
+      nextClips.push({ ...c, start: Math.max(0, cs - dur) });
+    }
+  }
+
+  return {
+    ...project,
+    clips: nextClips,
+    markers: project.markers
+      .filter((m) => m.time < a || m.time > b)
+      .map((m) => ({ ...m, time: m.time >= b ? Math.max(0, m.time - dur) : m.time })),
+    captions: project.captions
+      .filter((cue) => cue.end > a && cue.start < b ? false : true)
+      .map((cue) => ({ ...cue, start: cue.start >= b ? cue.start - dur : cue.start, end: cue.end >= b ? cue.end - dur : cue.end })),
+  };
+}
+

@@ -4,7 +4,9 @@ import {
   BeatAnalysis,
   CaptionStyle,
   Clip,
+  ClipBlend,
   ClipEQ,
+  FilmGrain,
   ClipTransform,
   ColorGrade,
   EQ_PRESETS,
@@ -39,6 +41,16 @@ function mcpHexToRgba(hex: string): RGBA {
   };
 }
 
+export type InspectorSectionName =
+  | 'grade'
+  | 'transform'
+  | 'grain'
+  | 'blend'
+  | 'speed'
+  | 'fades'
+  | 'eq'
+  | 'titleStyle';
+
 export interface WorkspaceTab {
   id: string;
   filePath: string | null;
@@ -63,6 +75,7 @@ export interface EditorState {
   beatSnap: boolean;
   pxPerSec: number;
   copiedGrade: ColorGrade | null;
+  copiedSection: { section: InspectorSectionName; clip: Clip } | null;
   theme: ThemeName;
   timeStyle: TimeStyle;
   settings: AppSettings;
@@ -81,6 +94,7 @@ export interface EditorState {
   newTab: () => void;
   closeTab: (tabId: string) => void;
   switchTab: (tabId: string) => void;
+  reorderTabs: (sourceId: string, targetId: string) => void;
   loadProjectInTab: (project: Project, filePath: string | null) => void;
   markSaved: (filePath: string) => void;
 
@@ -112,6 +126,7 @@ export interface EditorState {
 
   // Assets & Editing actions
   registerAssets: (assets: MediaAsset[]) => void;
+  relinkAsset: (assetId: string, incoming: MediaAsset) => void;
   attachBeats: (assetID: string, beats: BeatAnalysis) => void;
   attachTranscript: (assetID: string, transcript: Transcript) => void;
   setAssetNotes: (assetID: string, notes: string) => void;
@@ -133,9 +148,17 @@ export interface EditorState {
   duplicateSelected: () => void;
   toggleFreeze: (clipID: string) => void;
   toggleReverse: (clipID: string) => void;
+  reverseSelected: (asGroup?: boolean) => void;
+  removeRange: (start: number, end: number, tracks?: string[]) => void;
   setSpeed: (clipID: string, speed: number) => void;
   setSpeedRamp: (clipID: string, opts: { speed?: number; around?: number; from?: number; to?: number; ease?: number; remove?: boolean }) => void;
   setGrade: (clipIDs: string[], grade: ColorGrade | undefined) => void;
+  setGrain: (clipIDs: string[], grain: FilmGrain | undefined) => void;
+  setBlend: (clipIDs: string[], blend: ClipBlend | undefined) => void;
+  previewBlend: (clipID: string, blend: ClipBlend | undefined) => void;
+  copySection: (section: InspectorSectionName) => void;
+  pasteSection: () => void;
+  removeSection: (clipIDs: string[], section: InspectorSectionName) => void;
   copyGrade: () => void;
   pasteGrade: () => void;
   setTransform: (clipID: string, transform: ClipTransform | undefined) => void;
@@ -145,7 +168,7 @@ export interface EditorState {
   setTitleStyle: (clipID: string, patch: Partial<TextStyle>) => void;
   setSolidColor: (clipID: string, color: RGBA) => void;
   addTrack: (kind: TrackKind) => void;
-  updateTrack: (trackID: string, patch: Partial<{ hidden: boolean; muted: boolean; solo: boolean; locked: boolean; gainDB: number }>) => void;
+  updateTrack: (trackID: string, patch: Partial<{ hidden: boolean; muted: boolean; solo: boolean; locked: boolean; gainDB: number; name: string }>) => void;
   setSequence: (patch: Partial<Pick<Project, 'width' | 'height' | 'fps' | 'name'>>) => void;
   addMarkerAtPlayhead: (name?: string, tint?: MarkerTint) => void;
   deleteMarker: (id: string) => void;
@@ -192,6 +215,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   beatSnap: true,
   pxPerSec: 64,
   copiedGrade: null,
+  copiedSection: null,
   theme: 'dark',
   timeStyle: 'timecode',
   settings: defaultSettings,
@@ -241,6 +265,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   switchTab: (tabId) => set({ activeTabId: tabId, selectedClipIds: [], playing: false, playhead: 0 }),
+
+  reorderTabs: (sourceId, targetId) => {
+    if (sourceId === targetId) return;
+    set((s) => {
+      const from = s.tabs.findIndex((t) => t.id === sourceId);
+      const to = s.tabs.findIndex((t) => t.id === targetId);
+      if (from < 0 || to < 0) return s;
+      const tabs = [...s.tabs];
+      const [moved] = tabs.splice(from, 1);
+      tabs.splice(to, 0, moved);
+      return { tabs };
+    });
+  },
 
   loadProjectInTab: (project, filePath) => {
     const name = filePath ? filePath.split(/[\\/]/).pop()?.replace(/\.editroom\.json$|\.json$/i, '') || project.name : project.name;
@@ -346,13 +383,53 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setAgentActivity: (agentActivity) => set({ agentActivity }),
   setExportProgress: (p) => set((s) => ({ exportProgress: { ...s.exportProgress, ...p } })),
 
+  relinkAsset: (assetId, incoming) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== s.activeTabId) return t;
+        const idx = t.project.assets.findIndex((a) => a.id === assetId);
+        if (idx < 0) return t;
+        const prev = t.project.assets[idx];
+        if (prev.kind !== incoming.kind) return t;
+        const nextAssets = [...t.project.assets];
+        nextAssets[idx] = {
+          ...incoming,
+          id: prev.id,
+          notes: prev.notes ?? incoming.notes,
+          contentTags: prev.contentTags ?? incoming.contentTags,
+          transcript: prev.transcript ?? incoming.transcript,
+          beats: prev.beats ?? incoming.beats,
+        };
+        return { ...t, dirty: true, project: { ...t.project, assets: nextAssets } };
+      }),
+    }));
+  },
+
   registerAssets: (assets) => {
     set((s) => ({
       tabs: s.tabs.map((t) => {
         if (t.id !== s.activeTabId) return t;
-        const existingPaths = new Set(t.project.assets.map((a) => a.path));
-        const fresh = assets.filter((a) => !existingPaths.has(a.path));
-        return { ...t, project: { ...t.project, assets: [...t.project.assets, ...fresh] } };
+        // Re-importing a file at an existing path refreshes that asset in place (brings back a
+        // missing/offline file, picks up a replaced file, updates metadata) instead of duplicating it.
+        const byPath = new Map(t.project.assets.map((a) => [a.path, a]));
+        const nextAssets = [...t.project.assets];
+        for (const incoming of assets) {
+          const idx = nextAssets.findIndex((a) => a.path === incoming.path);
+          if (idx >= 0) {
+            const prev = nextAssets[idx];
+            nextAssets[idx] = {
+              ...incoming,
+              id: prev.id,
+              notes: prev.notes ?? incoming.notes,
+              contentTags: prev.contentTags ?? incoming.contentTags,
+              transcript: prev.transcript ?? incoming.transcript,
+              beats: prev.beats ?? incoming.beats,
+            };
+          } else {
+            nextAssets.push(incoming);
+          }
+        }
+        return { ...t, project: { ...t.project, assets: nextAssets } };
       }),
     }));
   },
@@ -538,9 +615,138 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   toggleFreeze: (clipID) => get().commit((p) => ops.toggleFreezeFrame(p, clipID)),
   toggleReverse: (clipID) => get().commit((p) => ops.toggleReverseClip(p, clipID)),
+
+  reverseSelected: (asGroup = false) => {
+    const ids = get().selectedClipIds;
+    if (ids.length === 0) return;
+    get().commit((p) => ops.reverseClips(p, ids, asGroup));
+  },
+
+  removeRange: (start, end, tracks) => {
+    get().commit((p) => ops.removeRange(p, start, end, tracks));
+  },
   setSpeed: (clipID, speed) => get().commit((p) => ops.setClipSpeed(p, clipID, speed)),
   setSpeedRamp: (clipID, opts) => get().commit((p) => ops.setClipSpeedRamp(p, clipID, opts)),
   setGrade: (clipIDs, grade) => get().commit((p) => ops.setClipsGrade(p, clipIDs, grade)),
+  setGrain: (clipIDs, grain) => get().commit((p) => ops.setClipsGrain(p, clipIDs, grain)),
+  setBlend: (clipIDs, blend) => get().commit((p) => ops.setClipsBlend(p, clipIDs, blend)),
+  previewBlend: (clipID, blend) => {
+    // Hover preview: swap the blend for one clip in place, without touching undo history.
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id !== s.activeTabId
+          ? t
+          : {
+              ...t,
+              dirty: t.dirty,
+              project: {
+                ...t.project,
+                clips: t.project.clips.map((c) => (c.id === clipID ? { ...c, blend } : c)),
+              },
+            }
+      ),
+    }));
+  },
+
+  copySection: (section) => {
+    const p = get().activeProject();
+    const clip = p.clips.find((c) => c.id === get().selectedClipIds[0]);
+    if (!clip) return;
+    const snapshot = JSON.parse(JSON.stringify(clip)) as Clip;
+    set({
+      copiedSection: { section, clip: snapshot },
+      ...(section === 'grade' && clip.grade ? { copiedGrade: JSON.parse(JSON.stringify(clip.grade)) } : {}),
+    });
+  },
+
+  pasteSection: () => {
+    const copied = get().copiedSection;
+    const ids = get().selectedClipIds;
+    if (!copied || ids.length === 0) return;
+    const p = get().activeProject();
+    const targets = new Set(ops.unlockedIds(p, ops.linkedClipIds(p, ids)));
+    const source = copied.clip;
+    const section = copied.section;
+    const visual = (k: Clip['kind']) => k === 'video' || k === 'image' || k === 'solid';
+    const acceptable = (c: Clip): boolean => {
+      switch (section) {
+        case 'grade':
+        case 'transform':
+        case 'grain':
+        case 'blend':
+          return visual(c.kind);
+        case 'eq':
+          return c.kind === 'audio';
+        case 'speed':
+          return c.kind === 'video' || c.kind === 'audio';
+        case 'fades':
+          return true;
+        case 'titleStyle':
+          return c.kind === 'text';
+      }
+    };
+    get().commit((proj) =>
+      ops.patchClips(proj, targets, (c) => {
+        if (!acceptable(c)) return c;
+        switch (section) {
+          case 'grade':
+            return { ...c, grade: source.grade ? (JSON.parse(JSON.stringify(source.grade)) as ColorGrade) : undefined };
+          case 'transform':
+            return { ...c, transform: source.transform ? { ...source.transform } : undefined };
+          case 'grain':
+            return { ...c, grain: source.grain ? { ...source.grain } : undefined };
+          case 'blend':
+            return { ...c, blend: source.blend ? { ...source.blend } : undefined };
+          case 'eq':
+            return { ...c, eq: source.eq ? { ...source.eq } : undefined };
+          case 'speed':
+            return { ...c, speed: source.speed, ramp: undefined };
+          case 'fades':
+            return {
+              ...c,
+              fadeIn: Math.min(source.fadeIn, c.duration),
+              fadeOut: Math.min(source.fadeOut, c.duration),
+              fadeInCurve: source.fadeInCurve,
+              fadeOutCurve: source.fadeOutCurve,
+            };
+          case 'titleStyle': {
+            const text: TextStyle = { ...c.text };
+            const st = JSON.parse(JSON.stringify(source.text)) as TextStyle;
+            const keep = c.text.string;
+            Object.assign(text, st, { string: keep });
+            return { ...c, text };
+          }
+        }
+      })
+    );
+  },
+
+  removeSection: (clipIDs, section) => {
+    const p = get().activeProject();
+    const targets = new Set(ops.unlockedIds(p, ops.linkedClipIds(p, clipIDs)));
+    get().commit((proj) =>
+      ops.patchClips(proj, targets, (c) => {
+        switch (section) {
+          case 'grade':
+            return { ...c, grade: undefined };
+          case 'transform':
+            return { ...c, transform: undefined };
+          case 'grain':
+            return { ...c, grain: undefined };
+          case 'blend':
+            return { ...c, blend: undefined };
+          case 'eq':
+            return { ...c, eq: undefined };
+          case 'speed':
+            return { ...c, speed: 1, ramp: undefined };
+          case 'fades':
+            return { ...c, fadeIn: 0, fadeOut: 0, fadeInCurve: 'linear', fadeOutCurve: 'linear' };
+          case 'titleStyle':
+            return c.kind === 'text' ? { ...c, text: { ...c.text, bold: true, italic: false, color: { r: 1, g: 1, b: 1, a: 1 }, outline: undefined, shadow: undefined, tracking: undefined } } : c;
+        }
+      })
+    );
+  },
 
   copyGrade: () => {
     const p = get().activeProject();
@@ -690,6 +896,8 @@ export async function handleMcpCommandFromMain(
           grade: c.grade,
           gain_db: c.gainDB,
           eq: c.eq,
+          grain: c.grain,
+          blend: c.blend,
           transition_in: c.transitionIn,
         })),
         markers: project.markers,
@@ -838,8 +1046,89 @@ export async function handleMcpCommandFromMain(
       return { ok: true };
     }
     case 'reverse_clip': {
-      store.toggleReverse(args.clip_id);
-      return { ok: true };
+      const ids: string[] = Array.isArray(args.clip_ids) && args.clip_ids.length > 0
+        ? args.clip_ids.map(String)
+        : args.clip_id ? [String(args.clip_id)] : [];
+      if (ids.length === 0) throw new Error('clip_id or clip_ids is required.');
+      for (const id of ids) {
+        const clip = useEditorStore.getState().activeProject().clips.find((c) => c.id === id);
+        if (!clip) throw new Error(`No clip with id ${id}.`);
+      }
+      const asGroup = Boolean(args.as_group);
+      store.commit((p) => ops.reverseClips(p, ids, asGroup));
+      return { ok: true, count: ids.length, as_group: asGroup };
+    }
+    case 'remove_range': {
+      const start = Number(args.start);
+      const end = Number(args.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start + 1 / (project.fps || 30)) {
+        throw new Error('end has to be after start (and start 0 or more).');
+      }
+      const tracks: string[] | undefined = Array.isArray(args.tracks) && args.tracks.length > 0
+        ? args.tracks.map(String)
+        : undefined;
+      const unlocked = new Set(
+        [...project.videoTracks, ...project.audioTracks].filter((t) => !t.locked).map((t) => t.id)
+      );
+      if (tracks) {
+        const resolved = tracks.map((n) => ops.getTrackByName(project, n)).filter(Boolean) as Array<{ id: string; locked?: boolean }>;
+        if (resolved.length === 0) throw new Error('No matching tracks.');
+        if (resolved.every((t) => t.locked)) throw new Error('Every chosen track is locked.');
+      } else if (unlocked.size === 0) {
+        throw new Error('Every track is locked.');
+      }
+      store.removeRange(start, end, tracks);
+      return { ok: true, removed: Number((Math.round(end * 1000) / 1000 - Math.round(start * 1000) / 1000).toFixed(3)) };
+    }
+    case 'set_effects': {
+      const ids: string[] = Array.isArray(args.clip_ids) && args.clip_ids.length > 0
+        ? args.clip_ids.map(String)
+        : args.clip_id ? [String(args.clip_id)] : [];
+      if (ids.length === 0) throw new Error('clip_id or clip_ids is required.');
+      const curProj = useEditorStore.getState().activeProject();
+      for (const id of ids) {
+        if (!curProj.clips.some((c) => c.id === id)) throw new Error(`No clip with id ${id}.`);
+      }
+      const applied: string[] = [];
+      if (args.grain && typeof args.grain === 'object') {
+        const g = args.grain as Record<string, any>;
+        if (g.remove === true) {
+          store.setGrain(ids, undefined);
+          applied.push('grain:removed');
+        } else {
+          const prev = curProj.clips.find((c) => c.id === ids[0])?.grain ?? { on: true, amount: 45, size: 30, roughness: 10, chroma: 10 };
+          const next: FilmGrain = {
+            on: g.on !== undefined ? Boolean(g.on) : prev.on,
+            amount: typeof g.amount === 'number' ? Math.max(0, Math.min(100, g.amount)) : prev.amount,
+            size: typeof g.size === 'number' ? Math.max(0, Math.min(100, g.size)) : prev.size,
+            roughness: typeof g.roughness === 'number' ? Math.max(0, Math.min(100, g.roughness)) : prev.roughness,
+            chroma: typeof g.chroma === 'number' ? Math.max(0, Math.min(100, g.chroma)) : (prev.chroma ?? 10),
+          };
+          store.setGrain(ids, next);
+          applied.push('grain');
+        }
+      }
+      if (args.blend && typeof args.blend === 'object') {
+        const b = args.blend as Record<string, any>;
+        if (b.remove === true) {
+          store.setBlend(ids, undefined);
+          applied.push('blend:removed');
+        } else {
+          const prev = curProj.clips.find((c) => c.id === ids[0])?.blend ?? { on: true, mode: 'screen' as const, opacity: 100 };
+          const modes = ['normal','darken','multiply','color_burn','linear_burn','lighten','screen','color_dodge','add','overlay','soft_light','hard_light','difference','exclusion','hue','saturation','color','luminosity'];
+          const rawMode = typeof b.mode === 'string' ? b.mode.toLowerCase().replace(/ /g, '_') : prev.mode;
+          if (!modes.includes(rawMode)) throw new Error(`Unknown blend mode: ${b.mode}`);
+          const next: ClipBlend = {
+            on: b.on !== undefined ? Boolean(b.on) : prev.on,
+            mode: rawMode as ClipBlend['mode'],
+            opacity: typeof b.opacity === 'number' ? Math.max(0, Math.min(100, b.opacity)) : prev.opacity,
+          };
+          store.setBlend(ids, next);
+          applied.push('blend');
+        }
+      }
+      if (applied.length === 0) throw new Error('Nothing to set: pass grain and/or blend.');
+      return { ok: true, applied };
     }
     case 'set_speed': {
       store.setSpeed(args.clip_id, Number(args.speed));
@@ -940,6 +1229,7 @@ export async function handleMcpCommandFromMain(
       if (typeof args.y === 'number') patch.y = args.y;
       if (typeof args.bold === 'boolean') patch.bold = args.bold;
       if (typeof args.italic === 'boolean') patch.italic = args.italic;
+      if (typeof args.tracking === 'number') patch.tracking = Math.max(-50, Math.min(100, args.tracking));
       const fontArg = typeof args.font === 'string' ? args.font.trim() : typeof args.font_name === 'string' ? args.font_name.trim() : '';
       if (fontArg) {
         await ensureFontFamilyLoaded(fontArg);
@@ -975,6 +1265,7 @@ export async function handleMcpCommandFromMain(
         typeof args.shadow_opacity === 'number' ||
         typeof args.shadow_blur === 'number' ||
         typeof args.shadow_distance === 'number' ||
+        typeof args.shadow_angle === 'number' ||
         Object.keys(shadowNested).length > 0;
       if (hasShadow) {
         const base = curText?.shadow ?? {
@@ -993,6 +1284,8 @@ export async function handleMcpCommandFromMain(
         if (typeof blurVal === 'number') next.blur = Math.max(0, Math.min(100, blurVal));
         const distVal = typeof args.shadow_distance === 'number' ? args.shadow_distance : shadowNested.distance;
         if (typeof distVal === 'number') next.distance = Math.max(-100, Math.min(100, distVal));
+        const angleVal = typeof args.shadow_angle === 'number' ? args.shadow_angle : shadowNested.angle;
+        if (typeof angleVal === 'number') next.angle = ((angleVal % 360) + 360) % 360;
         const colorVal = typeof args.shadow_color === 'string' ? args.shadow_color : shadowNested.color;
         if (typeof colorVal === 'string' && colorVal.trim()) {
           next.color = mcpHexToRgba(colorVal);
@@ -1042,6 +1335,7 @@ export async function handleMcpCommandFromMain(
         ...(typeof args.solo === 'boolean' ? { solo: args.solo } : {}),
         ...(typeof args.locked === 'boolean' ? { locked: args.locked } : {}),
         ...(typeof args.gain_db === 'number' ? { gainDB: args.gain_db } : {}),
+        ...(typeof args.name === 'string' ? { name: args.name.trim() } : {}),
       });
       return { ok: true };
     }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AudioLines, Captions, Film, FolderOpen, FolderPlus, Image as ImageIcon, Music, Plus, Search, Trash2 } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
 import { MediaAsset } from '../shared/types';
@@ -9,6 +9,7 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
   const { t } = useI18n();
   const project = useEditorStore((s) => s.activeProject());
   const registerAssets = useEditorStore((s) => s.registerAssets);
+  const relinkAsset = useEditorStore((s) => s.relinkAsset);
   const addClip = useEditorStore((s) => s.addClip);
   const attachBeats = useEditorStore((s) => s.attachBeats);
   const attachTranscript = useEditorStore((s) => s.attachTranscript);
@@ -20,6 +21,8 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [missingIds, setMissingIds] = useState<Set<string>>(new Set());
+  const assetPathKey = project.assets.map((a) => `${a.id}:${a.path}`).join('|');
 
   const importPaths = async (paths: string[]) => {
     if (!paths.length || !window.editroom) return;
@@ -98,6 +101,67 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
       })
       .filter(Boolean) as Array<{ asset: MediaAsset; matchText: string | null }>;
   }, [project.assets, query]);
+
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      const api = (window as any).editroom;
+      if (!api?.checkMediaPaths) return;
+      try {
+        const paths = project.assets.map((a) => a.path);
+        const exists: boolean[] = await api.checkMediaPaths(paths);
+        if (!alive) return;
+        setMissingIds((prev) => {
+          const next = new Set<string>();
+          project.assets.forEach((a, i) => {
+            if (!exists[i]) next.add(a.id);
+          });
+          if (next.size === prev.size && [...next].every((id) => prev.has(id))) return prev;
+          return next;
+        });
+      } catch { /* ignore probe errors */ }
+    };
+    void check();
+    const timer = window.setInterval(check, 1500);
+    window.addEventListener('focus', check);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+    };
+  }, [assetPathKey]);
+
+  const handleRelink = async (asset: MediaAsset) => {
+    const api = (window as any).editroom;
+    if (!api?.locateMediaFile || !api?.importFiles) return;
+    try {
+      const newPath: string | null = await api.locateMediaFile();
+      if (!newPath) return;
+      const [incoming] = await api.importFiles([newPath]);
+      if (!incoming) return;
+      if (incoming.kind !== asset.kind) {
+        setStatusMsg(t('lib.relinkKindMismatch'));
+        setTimeout(() => setStatusMsg(null), 3500);
+        return;
+      }
+      relinkAsset(asset.id, incoming);
+      // Sweep other missing assets that sit next to the newly linked file.
+      const dir = newPath.replace(/[\\/][^\\/]+$/, '');
+      const others = project.assets.filter((a) => a.id !== asset.id && missingIds.has(a.id));
+      if (others.length && api.findSiblings) {
+        const found: Record<string, string> = await api.findSiblings(dir, others.map((a) => a.name));
+        for (const other of others) {
+          const p = found[other.name];
+          if (!p) continue;
+          const [sib] = await api.importFiles([p]);
+          if (sib && sib.kind === other.kind) relinkAsset(other.id, sib);
+        }
+      }
+    } catch (err: any) {
+      setStatusMsg(err?.message || t('lib.importFailed'));
+      setTimeout(() => setStatusMsg(null), 3500);
+    }
+  };
 
   return (
     <div
@@ -223,7 +287,9 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
             <div style={{ fontSize: 11 }}>{t('lib.dropPromptFormats')}</div>
           </div>
         ) : (
-          filtered.map(({ asset, matchText }) => (
+          filtered.map(({ asset, matchText }) => {
+            const missing = missingIds.has(asset.id);
+            return (
             <div
               key={asset.id}
               draggable
@@ -233,8 +299,8 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
               }}
               onDoubleClick={() => addClip(asset.id)}
               style={{
-                background: 'var(--er-raised)',
-                border: '1px solid var(--er-stroke)',
+                background: missing ? 'var(--er-offline, #5A1F1F)' : 'var(--er-raised)',
+                border: `1px solid ${missing ? 'var(--er-accent)' : 'var(--er-stroke)'}`,
                 borderRadius: 8,
                 padding: 7,
                 display: 'flex',
@@ -264,6 +330,23 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
                     <Music size={16} color="var(--er-text-dim)" />
                   ) : (
                     <ImageIcon size={16} color="var(--er-text-dim)" />
+                  )}
+                  {missing && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'rgba(0,0,0,0.55)',
+                        color: '#fff',
+                        fontSize: 10.5,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {t('lib.offline')}
+                    </div>
                   )}
                   <span
                     style={{
@@ -308,6 +391,16 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                 <div style={{ display: 'flex', gap: 4 }}>
+                  {missing && (
+                    <button
+                      onClick={() => handleRelink(asset)}
+                      className="er-pill"
+                      style={{ height: 20, padding: '0 7px', fontSize: 10.5, borderColor: 'var(--er-accent)', color: 'var(--er-accent)' }}
+                      title={t('lib.relocate')}
+                    >
+                      {t('lib.relocate')}
+                    </button>
+                  )}
                   <button
                     onClick={() => addClip(asset.id)}
                     className="er-pill"
@@ -367,7 +460,8 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
                 </div>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

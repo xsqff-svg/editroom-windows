@@ -92,6 +92,18 @@ export function clipSourceTime(clip: Clip, timelineTime: number): number {
   return rampSourceFrom(clip.ramp, clip.sourceStart, timelineTime - clip.start, clip.speed);
 }
 
+/** Source time to display at a timeline time, honouring the clip's reversed playback flag.
+ *  clipSourceTime stays monotonic (source window used by trim/split/export); preview needs to
+ *  walk the source backwards when the clip is reversed. Mirrors the macOS original: the reverse
+ *  pass moves sourceStart to the end of the range, and playback measures back from the asset end. */
+export function clipPlaybackSourceTime(clip: Clip, timelineTime: number, assetDuration?: number): number {
+  const normal = clipSourceTime(clip, timelineTime);
+  if (!clip.reversed) return normal;
+  const limit = assetDuration ?? normal + 1e-3;
+  const source = limit - normal;
+  return Math.max(0, Math.min(limit, source));
+}
+
 export function clipSourceLength(clip: Clip): number {
   if (!clipPlaysSource(clip)) return 0;
   if (!clip.ramp) return clip.duration * clip.speed;

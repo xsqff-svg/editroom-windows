@@ -16,7 +16,7 @@ import {
 } from '../src/shared/types';
 import { parseCubeLUT, serializeCubeLUT } from '../src/shared/colorMath';
 import { clipSourceLength, clipSourceTime } from '../src/shared/speedRamp';
-import { dbToLinear, eqBands } from '../src/shared/types';
+import { blendIsActive, dbToLinear, eqBands, grainIsActive } from '../src/shared/types';
 import { projectDuration } from '../src/shared/timelineOps';
 
 const execFileAsync = promisify(execFile);
@@ -362,9 +362,10 @@ function generateAssSubtitles(
     const shadowD = c.text.shadow?.on ? (c.text.shadow.distance * scale).toFixed(1) : '0';
     const boldFlag = c.text.bold ? -1 : 0;
     const italicFlag = c.text.italic ? -1 : 0;
+    const trackingPx = ((c.text.tracking ?? 0) / 100) * c.text.size * scale;
 
     lines.push(
-      `Style: ${styleName},${c.text.fontName || 'Segoe UI'},${fontSize},${primary},&H000000FF,${outlineCol},${shadowCol},${boldFlag},${italicFlag},0,0,100,100,0,0,1,${outlineW},${shadowD},5,10,10,10,1`
+      `Style: ${styleName},${c.text.fontName || 'Segoe UI'},${fontSize},${primary},&H000000FF,${outlineCol},${shadowCol},${boldFlag},${italicFlag},0,0,100,100,${trackingPx.toFixed(2)},0,1,${outlineW},${shadowD},5,10,10,10,1`
     );
 
     const s = Math.max(0, c.start - rangeStart);
@@ -372,30 +373,53 @@ function generateAssSubtitles(
     const posX = Math.round(c.text.x * outW);
     const posY = Math.round(c.text.y * outH);
     const escapedText = c.text.string.replace(/\r?\n/g, '\\N');
-    events.push(`Dialogue: 2,${formatAssTime(s)},${formatAssTime(e)},${styleName},,0,0,0,,{\\pos(${posX},${posY})}${escapedText}`);
+    let shadowTag = '';
+    if (c.text.shadow?.on && c.text.shadow.angle !== undefined) {
+      const ang = (c.text.shadow.angle * Math.PI) / 180;
+      const dx = Math.sin(ang) * c.text.shadow.distance * scale;
+      const dy = -Math.cos(ang) * c.text.shadow.distance * scale;
+      const bs = String.fromCharCode(92);
+      shadowTag = `${bs}xshad${dx.toFixed(1)}${bs}yshad${dy.toFixed(1)}`;
+    }
+    events.push(`Dialogue: 2,${formatAssTime(s)},${formatAssTime(e)},${styleName},,0,0,0,,{\\pos(${posX},${posY})${shadowTag}}${escapedText}`);
   });
 
   if (activeCaptions.length > 0) {
     const scale = outH / 1080;
-    const fontSize = Math.max(18, Math.round(project.captionStyle.size * scale));
+    const cs = project.captionStyle;
+    const fontSize = Math.max(18, Math.round(cs.size * scale));
+    const fontName = cs.fontName || 'Segoe UI';
+    const trackPx = ((cs.tracking ?? 0) / 100) * cs.size * scale;
+    const alignCode = cs.align === 'left' ? 4 : cs.align === 'right' ? 6 : 5;
+    const shadowOn = cs.shadow?.on === true && cs.shadow;
+    const shadowCol = shadowOn ? rgbaToAssColor(cs.shadow!.color, cs.shadow!.opacity) : '&H99000000';
+    const shadowD = shadowOn ? (cs.shadow!.distance * scale).toFixed(1) : (3 * scale).toFixed(1);
     lines.push(
-      `Style: Captions,Segoe UI,${fontSize},&H00FFFFFF,&H001C4AFF,&H00000000,&H99000000,-1,0,0,0,100,100,0,0,1,${(4 * scale).toFixed(1)},${(3 * scale).toFixed(1)},5,20,20,20,1`
+      `Style: Captions,${fontName},${fontSize},&H00FFFFFF,&H001C4AFF,&H00000000,${shadowCol},-1,0,0,0,100,100,${trackPx.toFixed(2)},0,1,${(4 * scale).toFixed(1)},${shadowD},${alignCode},20,20,20,1`
     );
-    const posX = Math.round(outW / 2);
-    const posY = Math.round(project.captionStyle.position * outH);
+    const across = cs.x ?? (cs.align === 'left' ? 0.07 : cs.align === 'right' ? 0.93 : 0.5);
+    const posX = Math.round(across * outW);
+    const posY = Math.round(cs.position * outH);
+    let capShadowTag = '';
+    if (shadowOn && cs.shadow!.angle !== undefined) {
+      const ang = (cs.shadow!.angle * Math.PI) / 180;
+      const dx = Math.sin(ang) * cs.shadow!.distance * scale;
+      const dy = -Math.cos(ang) * cs.shadow!.distance * scale;
+      capShadowTag = `${String.fromCharCode(92)}xshad${dx.toFixed(1)}${String.fromCharCode(92)}yshad${dy.toFixed(1)}`;
+    }
     for (const cue of activeCaptions) {
       const s = Math.max(0, cue.start - rangeStart);
       const e = Math.max(s + 0.04, Math.min(rangeEnd - rangeStart, cue.end - rangeStart));
       let body = cue.text;
-      if (project.captionStyle.highlight && cue.words && cue.words.length > 0) {
+      if (cs.highlight && cue.words && cue.words.length > 0) {
         body = cue.words
           .map((w) => {
-            const cs = Math.max(1, Math.round((w.end - w.start) * 100));
-            return `{\\k${cs}}${w.word}`;
+            const csK = Math.max(1, Math.round((w.end - w.start) * 100));
+            return `{\\k${csK}}${w.word}`;
           })
           .join(' ');
       }
-      events.push(`Dialogue: 3,${formatAssTime(s)},${formatAssTime(e)},Captions,,0,0,0,,{\\pos(${posX},${posY})}${body}`);
+      events.push(`Dialogue: 3,${formatAssTime(s)},${formatAssTime(e)},Captions,,0,0,0,,{\\pos(${posX},${posY})${capShadowTag}}${body}`);
     }
   }
 
@@ -532,6 +556,12 @@ export function startExportProject(
             `pad=${scaledW}:${scaledH}:(ow-iw)/2:(oh-ih)/2:color=black@0`
           );
 
+          // Film grain (before the grade, like the preview compositor)
+          if (grainIsActive(clip.grain) && clip.grain) {
+            const strength = Math.max(1, Math.round(Math.max(0, Math.min(100, clip.grain.amount)) * 0.6));
+            chain.push(`noise=alls=${strength}:allf=t+u`);
+          }
+
           // Color grade via baked 32^3 .cube LUT
           if (clip.grade && !clip.grade.off) {
             const cubeText = resolveGradeCubeText(clip.grade);
@@ -585,7 +615,72 @@ export function startExportProject(
           const overlayOpts = (from: number, to: number) =>
             `overlay=x=${ox}:y=${oy}:enable='between(t,${from.toFixed(4)},${to.toFixed(4)})':eof_action=pass`;
 
-          if (wipeEnd > 0.02) {
+          const blendOn = blendIsActive(clip.blend) && clip.blend && !(wipeEnd > 0.02);
+          if (blendOn && clip.blend) {
+            // Photoshop-style blend of this clip onto the already-composited scene underneath.
+            // Render the clip as a full-length RGBA layer (transparent outside its span), blend it
+            // with the base, then maskedmerge by the layer's alpha so transforms/fades/transitions
+            // and the blend opacity all keep working.
+            const key = `${ti}_${ci}`;
+            const op = Math.max(0, Math.min(100, clip.blend.opacity)) / 100;
+            const padStart = offsetOnOut;
+            const padEnd = Math.max(0, exportDur - offsetOnOut - visDur);
+            const padChain = [...chain];
+            if (padStart > 0.0001) padChain.push(`tpad=start_mode=add:start_duration=${padStart.toFixed(4)}:color=black@0`);
+            if (padEnd > 0.0001) padChain.push(`tpad=stop_mode=add:stop_duration=${padEnd.toFixed(4)}:color=black@0`);
+            padChain.push(`trim=duration=${exportDur.toFixed(4)}`, 'setpts=PTS-STARTPTS', 'format=rgba');
+            if (op < 0.9999) padChain.push(`colorchannelmixer=aa=${op.toFixed(4)}`);
+            const layerPre = `[vbl_${key}]`;
+            filterParts.push(`[${srcInputIdx}:v]${padChain.join(',')}${layerPre}`);
+            const layerA = `[vbla_${key}]`;
+            const layerB = `[vblb_${key}]`;
+            filterParts.push(`${layerPre}split=2${layerA}${layerB}`);
+            const mask = `[vblm_${key}]`;
+            filterParts.push(`${layerB}alphaextract,format=gray${mask}`);
+            const layerRgb = `[vblg_${key}]`;
+            filterParts.push(`${layerA}format=gbrp${layerRgb}`);
+            const baseA = `[vba_${key}]`;
+            const baseB = `[vbb_${key}]`;
+            const blendOut = `[vblo_${key}]`;
+            const ffMode: Record<string, string> = {
+              normal: 'normal',
+              darken: 'darken',
+              multiply: 'multiply',
+              color_burn: 'burn',
+              lighten: 'lighten',
+              screen: 'screen',
+              color_dodge: 'dodge',
+              add: 'addition',
+              overlay: 'overlay',
+              soft_light: 'softlight',
+              hard_light: 'hardlight',
+              difference: 'difference',
+              exclusion: 'exclusion',
+            };
+            const m = clip.blend.mode;
+            let baseForMerge = baseB;
+            if (m === 'normal' || m === 'hue' || m === 'saturation' || m === 'color' || m === 'luminosity') {
+              // Plain normal / HSL fallback: no blend filter, so do NOT split the base (an unused split
+              // output makes FFmpeg fail with "Filter 'split' has output 0 ... unconnected").
+              const basePlain = `[vbp_${key}]`;
+              filterParts.push(`${currentVideoLabel}format=gbrp${basePlain}`);
+              filterParts.push(`${layerRgb}null${blendOut}`);
+              baseForMerge = basePlain;
+            } else {
+              filterParts.push(`${currentVideoLabel}format=gbrp,split=2${baseA}${baseB}`);
+              let blendFilter: string;
+              // blend expressions run on 0..255 sample values (not 0..1) and silently wrap instead of clamping.
+              if (m === 'linear_burn') blendFilter = `blend=all_expr='max(0,A+B-255)'`;
+              else if (m === 'color_burn') blendFilter = `blend=all_expr='if(eq(B,0),0,255-min(255,(255-A)*255/B))'`;
+              else blendFilter = `blend=all_mode=${ffMode[m] ?? 'normal'}`;
+              // FFmpeg's overlay/hardlight/etc. branch on the first input, which must be the base so the
+              // result matches the preview/Photoshop definition (base, then clip on top).
+              filterParts.push(`${baseA}${layerRgb}${blendFilter},format=gbrp${blendOut}`);
+            }
+            const merged = `[vbm_${key}]`;
+            filterParts.push(`${baseForMerge}${blendOut}${mask}maskedmerge,format=gbrp${merged}`);
+            currentVideoLabel = merged;
+          } else if (wipeEnd > 0.02) {
             // Real wipe: reveal the clip with a moving hard alpha edge during [0, wipeEnd),
             // then overlay the remainder normally. geq only runs on the short head segment.
             const dur = trans!.duration.toFixed(4);
@@ -703,6 +798,7 @@ export function startExportProject(
         const totalGainLinear = dbToLinear(clip.gainDB + track.gainDB);
         // Per-clip equalizer (same bands as preview: low@110, mid@1k, high@8k)
         const bands = eqBands(clip.eq);
+        if (clip.eq && clip.eq.enabled !== false && clip.eq.cutRumble) aChain.push('highpass=f=80:width_type=q:w=0.71');
         if (Math.abs(bands.low) > 0.05) aChain.push(`bass=g=${bands.low.toFixed(2)}:f=110`);
         if (Math.abs(bands.mid) > 0.05) aChain.push(`equalizer=f=1000:t=q:w=1:g=${bands.mid.toFixed(2)}`);
         if (Math.abs(bands.high) > 0.05) aChain.push(`treble=g=${bands.high.toFixed(2)}:f=8000`);

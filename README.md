@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **45**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影与自定义 `.ttf/.otf` 字体导入）、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **47**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.10 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、均衡器完整预设与字幕字体/字间距/对齐/阴影。、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 新增标题字体/文字样式（系统字体、斜体、描边、阴影、自定义字体导入）后的重新打包版）：61fc9eb02bae1d9527f1c2c02e4f5357942d96cbe5829b547b1fc1bb10552e81
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 同步原版 1.3.7–1.3.10（Grain/Blend、多选倒放/整组倒放、remove_range、按节复制粘贴与移除效果、标签拖拽、字幕/均衡器完善）后的重新打包版）：fbde79287be95adbb25b17b05011ed936f278dac558a8d56e258fbedc0fd5e1d
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -117,14 +117,34 @@ node scripts/mcp_call.mjs set_title_style '{"clip_id":"<title_id>","text":"新�
 
 > `set_title_style` 也支持嵌套写法：`"outline":{"on":true,"color":"#FF3B30","width":8}`、`"shadow":{"on":true,"color":"#0044FF","opacity":0.8,"blur":16,"distance":8}`。`add_title` 未指定字体时默认 `Segoe UI`。
 
-### 4. 音频效果
+### 4. 胶片颗粒、混合模式、多选倒放与移除区间（同步原版 1.3.7–1.3.10）
+
+- **胶片颗粒 Grain**：选中视频/图片/纯色 clip，在 Inspector **「胶片颗粒 Grain」** 点「+ 添加颗粒」，可调 强度 / 颗粒大小 / 粗糙度 / 彩噪，并可用眼睛按钮旁通。预览逐帧随机、中灰最明显、深暗部和高光更轻；导出在调色前加 `noise` 滤镜。
+- **混合模式 Blend**：选中上层轨道的 clip，在 Inspector **「混合模式 Blend」** 点「+ 添加混合模式」，从分组菜单里选模式（悬停可实时在预览里偷看效果，移开恢复）；支持 **18 种 Photoshop 混合模式**：Normal, Darken, Multiply, Color Burn, Linear Burn, Lighten, Screen, Color Dodge, Add, Overlay, Soft Light, Hard Light, Difference, Exclusion, Hue, Saturation, Color, Luminosity，可调混合不透明度。V1 在最底，V2+ 与下方轨道混合。
+- **按节复制/粘贴单个效果 & 悬停移除**：Inspector 每个效果区块标题右侧，鼠标悬停出现三个小按钮——复制本节设置、粘贴最近复制的设置（一次应用到所有选中的兼容 clip，支持 Ctrl/Shift 多选）、垃圾桶移除该效果。标题/变换/速度/颗粒/混合/淡入淡出/均衡器/标题样式都可按节复制；调色仍保留 `Ctrl+Shift+C/V`。
+- **多选倒放 & 整组倒放**：时间线 Ctrl/Shift 点击多选 clip；Inspector 速度区出现「倒放所选」和「整组倒放并逆序」（整组会把选中片段在时间上镜像重排，类似反转一段影片；Transition 会清掉以免重叠）。
+- **删除区间 `remove_range`**：MCP `remove_range {start, end, tracks?}` 把 [start, end) 从整条序列（或指定解锁轨道）拿走并在所有解锁轨道闭合空隙；跨边界片段被裁剪，跨越整段的片段拆成左右两段，之后的内容整体左移保持同步；锁定轨道不受影响。
+
+```bash
+node scripts/mcp_call.mjs set_effects '{"clip_id":"<video_clip_id>","grain":{"amount":55,"size":30,"roughness":10,"chroma":12}}'
+node scripts/mcp_call.mjs set_effects '{"clip_id":"<upper_clip_id>","blend":{"mode":"screen","opacity":80}}'
+node scripts/mcp_call.mjs set_effects '{"clip_id":"<clip_id>","blend":{"remove":true}}'
+node scripts/mcp_call.mjs reverse_clip '{"clip_ids":["<a>","<b>"],"as_group":true}'
+node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
+```
+
+> `add_title` / `set_title_style` 另新增 `tracking`（字间距，字号百分比 -50..100）与 `shadow_angle`（阴影角度，0=上、90=右、180=下，默认 180）；轨道名可双击时间线轨道头重命名（`set_track {name}`）。
+
+### 5. 音频效果
 
 选中音频 clip（或带音轨的视频 clip 的音频部分）：
 
 - **三段 EQ**（`set_eq`，预览与导出同一组频段）：预设 `clearerVoice`（人声清晰）、`backgroundMusic`（背景乐增强）；也可自定义低频 110Hz / 中频 1kHz / 高频 8kHz（-15..15 dB）。
 - **响度均衡**（`even_audio_levels`）：按 EBU R128 测每条音频响度并调到同一目标（默认 -16 LUFS，可设 -14 / -23）。
 - **人声分离**（`separate_vocals`）：调用本地 Demucs `htdemucs` 拆出 `vocals` / `accompaniment` 两条 wav 并自动导入素材库（需在设置里配置 Demucs Python 环境，详见 `MAGIC-HERMES.md`）。
+- **三段均衡器 UI**：选中音频 clip，Inspector **「均衡器 EQ」** 可选预设 `Clearer Voice` / `Background Music` / `Fuller` / `Crisper` / `Phone Call` 或自定义，低/中/高（110Hz / 1kHz / 8kHz）±15 dB，另有 80Hz 以下隆隆声切除开关；与导出和预览同频段。
 - **淡入/淡出**：音频 clip 同样支持淡入淡出与淡化曲线。
+- **字幕样式**：不选中 clip 时，右侧字幕区块可为整条字幕轨选字体、调字间距、左/中/右对齐、开阴影（强度/模糊/距离）；一键生成或导入 SRT/VTT。
 
 ```bash
 node scripts/mcp_call.mjs set_eq '{"clip_id":"<audio_clip_id>","preset":"clearerVoice"}'
@@ -133,11 +153,15 @@ node scripts/mcp_call.mjs even_audio_levels '{"target_lufs":-16}'
 node scripts/mcp_call.mjs separate_vocals '{"asset_id":"<asset_id>"}'
 ```
 
-### 5. 当前不支持的效果（避免误解）
+### 6. 当前不支持的效果与已知限制（避免误解）
 
 - 没有内置的**动态特效包**：震屏、闪白、故障 glitch、缩放弹跳、老电影颗粒、粒子等目前都没有。
 - 没有关键帧动画（缩放/位移是每段静态值）。
-- 没有旋转、裁切、遮罩、绿幕抠像、画中画叠加混合模式；这些在 Roadmap 中。
+- 没有旋转、裁切、遮罩、绿幕抠像；这些在 Roadmap 中。
+- **Blend 已知限制**：Hue / Saturation / Color / Luminosity 四种色相类模式在预览全部精确，但 FFmpeg 没有对应 HSL 混合滤镜，导出时按 Normal 处理；Blend 与入场 `wipe` 转场同时使用时导出按普通 wipe 叠加（预览正常）。其余 14 种模式导出与预览同公式（color burn / linear burn 用 0–255 采样表达式实现）。
+- **倒放联动音频**：导出用 `areverse` 正确倒放；预览也会播放，首次使用时会用 ffmpeg 把整段音频反转缓存为 WAV（`userData/cache/reversed/`），按倒放片段的时间窗口同步播放并走同一套音量/EQ/电平表。
+- **缺失媒体**：媒体库文件消失后会显示红色「媒体离线」标记和「重新定位」按钮，选择新文件后 clip 引用保持、素材 ID 不变，并自动重连同一目录下同名的其它缺失文件。
+- **胶片颗粒** 预览用 WebGL 逐帧噪声、导出用 FFmpeg `noise` 滤镜近似；观感对应但像素不逐点一致。
 - 需要动态特效的话，可以在本仓库继续开发并接入 MCP（见 `FORK-NOTES.md` 与 `MAGIC-HERMES.md`）。
 
 ---
@@ -148,12 +172,12 @@ node scripts/mcp_call.mjs separate_vocals '{"asset_id":"<asset_id>"}'
 | :--- | :--- | :---: | :---: | :--- |
 | **时间轴核心** | 多轨视频/音频（V1..Vn / A1..An）、拖拽覆盖、边缘裁剪 | ✅ | ✅ | 音画联动、轨道隐藏/静音/独奏/锁定 |
 | **剪辑工具** | 选择(`V`)、剃刀(`C`)、分割(`Ctrl+K`)、波纹删除(`Shift+Del`)、合缝、音画分离 | ✅ | ✅ | 完整撤销/重做栈、多标签工程、`.editroom.json` |
-| **变速与效果** | 恒定变速、分段平滑变速曲线 (`SpeedRamp`)、定格帧、倒放 | ✅ | ✅ | 预览与导出时间积分公式一致 |
-| **转场与叠加** | `Dissolve` / `Dip to Black` / `Wipe`、文字标题、纯色块、标记与出入点 | ✅ | ✅ | 标题支持系统字体/导入字体、字号、位置、加粗、斜体、描边与阴影 |
+| **变速与效果** | 恒定变速、分段平滑变速曲线 (`SpeedRamp`)、定格帧、倒放、多选/整组倒放 | ✅ | ✅ | 预览与导出时间积分公式一致；整组倒放镜像重排 |
+| **转场与叠加** | `Dissolve` / `Dip to Black` / `Wipe`、文字标题、纯色块、标记与出入点、胶片颗粒、18 种 Blend 混合模式 | ✅ | ✅ | 标题支持系统/导入字体、字间距、斜体、描边、阴影角度；颗粒/混合支持按节复制粘贴与悬停移除 |
 | **调色与 LUT** | 8 款内置 Look、`.cube` 3D LUT 导入、5 项基础滑块、3 路色轮 | ✅ | ✅ | 统一烘焙为 `32³` 3D LUT，WebGL2 预览与 FFmpeg 导出像素对齐 |
 | **音频与导出** | 立体声 VU 电平表、波形图、多画幅(`16:9`/`9:16`/`1:1`/`4:5`)、`-14/-16/-23 LUFS` | ✅ | ✅ | 自动探测 `NVENC` / `AMF` / `QSV` 硬件加速或 `libx264` |
-| **节拍与字幕** | Spectral-flux 节拍/BPM 网格吸附、Whisper 本地转字幕 + `.srt/.vtt` | ✅ | ✅ | 支持 Python `faster-whisper`/`openai-whisper` 或 `whisper-cli.exe` |
-| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **45** 个工具（含画面打标、EQ、响度均衡、人声分离、字体列表与标题样式），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
+| **节拍与字幕** | Spectral-flux 节拍/BPM 网格吸附、Whisper 本地转字幕 + `.srt/.vtt` | ✅ | ✅ | 字幕支持字体/字间距/对齐/阴影；支持 `faster-whisper`/`openai-whisper` 或 `whisper-cli.exe` |
+| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **47** 个工具（含画面打标、EQ、响度均衡、人声分离、字体/标题样式、`set_effects`、`remove_range`），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
 | **多语言 UI** | 简体中文 / English 实时切换 | ❌（仅英文） | ✅ | 默认简体中文，针对 Windows 交互优化 |
 | **打包分发** | Windows 安装向导与便携目录构建 | DMG (Mac) | ✅ | NSIS 安装包 (`electron-builder`) |
 | **Roadmap** | 本地 Apple Intelligence Magic 浮窗、FCPXML 导出、遮罩/绿幕抠像、关键帧推拉镜头 | ✅ | ⏳ 规划中 | 人声分离已在 AINeil 增强分支落地（Demucs）；其余逐步补齐 |
@@ -325,5 +349,5 @@ Editroom-Windows/
 | `even_audio_levels` | 逐音频 clip 测 EBU R128 LUFS 并补 gain 到目标值 | `even_audio_levels {"target_lufs":-16}` |
 | `separate_vocals` | Demucs (`htdemucs`) 人声/伴奏分离，产物自动入库 | `separate_vocals {"asset_id":"…"}` |
 
-完整 45 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
+完整 47 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
 

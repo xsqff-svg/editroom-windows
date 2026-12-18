@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { FolderOpen, Minus, Plus, Save, Settings, Sparkles, Square, X } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
 import { useI18n } from '../shared/i18n';
@@ -8,6 +8,7 @@ export const TitleBar: React.FC = () => {
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const switchTab = useEditorStore((s) => s.switchTab);
+  const reorderTabs = useEditorStore((s) => s.reorderTabs);
   const closeTab = useEditorStore((s) => s.closeTab);
   const newTab = useEditorStore((s) => s.newTab);
   const loadProjectInTab = useEditorStore((s) => s.loadProjectInTab);
@@ -17,6 +18,7 @@ export const TitleBar: React.FC = () => {
   const mcpStatus = useEditorStore((s) => s.mcpStatus);
   const agentActivity = useEditorStore((s) => s.agentActivity);
   const exportProgress = useEditorStore((s) => s.exportProgress);
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
 
   const handleOpenProject = async () => {
     const res = await window.editroom?.openProjectDialog();
@@ -83,9 +85,8 @@ export const TitleBar: React.FC = () => {
         </button>
       </div>
 
-      {/* Workspace Tabs */}
+      {/* Workspace Tabs (container stays draggable; each interactive tab opts out) */}
       <div
-        className="er-no-drag"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -101,6 +102,26 @@ export const TitleBar: React.FC = () => {
           return (
             <div
               key={tab.id}
+              className="er-no-drag"
+              draggable
+              onDragStart={(e) => {
+                setDragTabId(tab.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('application/x-editroom-tab', tab.id);
+              }}
+              onDragOver={(e) => {
+                if (dragTabId || e.dataTransfer.types.includes('application/x-editroom-tab')) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const source = e.dataTransfer.getData('application/x-editroom-tab') || dragTabId;
+                if (source && source !== tab.id) reorderTabs(source, tab.id);
+                setDragTabId(null);
+              }}
+              onDragEnd={() => setDragTabId(null)}
               onClick={() => switchTab(tab.id)}
               style={{
                 height: 24,
@@ -113,6 +134,7 @@ export const TitleBar: React.FC = () => {
                 alignItems: 'center',
                 gap: 6,
                 cursor: 'pointer',
+                opacity: dragTabId === tab.id ? 0.55 : 1,
                 fontSize: 11.5,
                 maxWidth: 180,
                 flexShrink: 0,
@@ -137,6 +159,7 @@ export const TitleBar: React.FC = () => {
           );
         })}
         <button
+          className="er-no-drag"
           onClick={newTab}
           title={t('title.newTab')}
           style={{
