@@ -2,6 +2,8 @@ import { Clip, ColorGrade, MediaAsset, Project, blendIsActive, clipFadeGain, dbT
 import { CubeLUT, GRADE_CUBE_DIMENSION, bakeGradeCube, parseCubeLUT } from '../shared/colorMath';
 import { clipPlaybackSourceTime, clipSourceTime } from '../shared/speedRamp';
 
+const CUT_TOLERANCE = 1e-4;
+
 const VERT_SRC = `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 aPos;
@@ -228,6 +230,7 @@ export class WebGLCompositor {
   private lutTex: WebGLTexture | null = null;
   private identityLut: WebGLTexture | null = null;
   private slots = new Map<string, MediaSlot>();
+  private videoSync = new Map<string, { playhead: number; target: number; clipId: string }>();
   private lutCache = new Map<string, Uint8Array>();
   private customLutCache = new Map<string, CubeLUT>();
 
@@ -566,8 +569,9 @@ export class WebGLCompositor {
     // Render video tracks bottom-to-top
     for (const track of project.videoTracks) {
       if (track.hidden) continue;
+      const probeTime = playhead + CUT_TOLERANCE;
       const clip = project.clips.find(
-        (c) => c.trackID === track.id && c.kind !== 'text' && c.kind !== 'audio' && playhead >= c.start && playhead < c.start + c.duration
+        (c) => c.trackID === track.id && c.kind !== 'text' && c.kind !== 'audio' && probeTime >= c.start && probeTime < c.start + c.duration
       );
       if (!clip) continue;
 
@@ -580,10 +584,24 @@ export class WebGLCompositor {
           if (playing && !clip.freeze && !clip.reversed) {
             const rate = Math.max(0.1, Math.min(8, clip.speed * Math.abs(playbackRate)));
             if (Math.abs(slot.el.playbackRate - rate) > 0.05) slot.el.playbackRate = rate;
+            const prev = this.videoSync.get(clip.assetID);
+            const expected = prev && prev.clipId === clip.id
+              ? prev.target + (playhead - prev.playhead) * clip.speed
+              : targetSrcTime;
+            // A trim/move during playback changes the clip's timeline mapping. Re-sync the element
+            // immediately (instead of waiting for the 0.25s drift threshold) so pre-trim frames
+            // never linger in the viewer after the trim is released.
+            const mappingChanged =
+              !prev || prev.clipId !== clip.id ||
+              Math.abs(targetSrcTime - expected) > Math.max(0.0125, 0.25 / (project.fps || 30));
             // Looping/short clips: an ended element doesn't restart on play(), so seek it explicitly.
-            if (slot.el.ended || Math.abs(slot.el.currentTime - targetSrcTime) > 0.25) slot.el.currentTime = targetSrcTime;
+            if (slot.el.ended || mappingChanged || Math.abs(slot.el.currentTime - targetSrcTime) > 0.25) {
+              slot.el.currentTime = targetSrcTime;
+            }
             if (slot.el.paused) void slot.el.play().catch(() => undefined);
+            this.videoSync.set(clip.assetID, { playhead, target: targetSrcTime, clipId: clip.id });
           } else {
+            this.videoSync.delete(clip.assetID);
             if (!slot.el.paused) slot.el.pause();
             // Frame-accurate scrubbing: request the exact frame instead of accepting a stale one.
             if (Math.abs(slot.el.currentTime - targetSrcTime) > 0.001) slot.el.currentTime = targetSrcTime;
@@ -612,6 +630,7 @@ export class WebGLCompositor {
     for (const slot of this.slots.values()) {
       if (slot.kind === 'video' && slot.el instanceof HTMLVideoElement && !activeVideoClipAssets.has(slot.assetId)) {
         if (!slot.el.paused) slot.el.pause();
+        this.videoSync.delete(slot.assetId);
       }
     }
 
@@ -728,8 +747,14 @@ export class WebGLCompositor {
       if (!slot || !slot.ready) return false;
       let mediaW = project.width;
       let mediaH = project.height;
+      let uploadVideoFrame = true;
       if (slot.el instanceof HTMLVideoElement) {
-        if (slot.el.readyState < 2) return false;
+        if (slot.el.readyState < 2) {
+          // While a trim/seek is decoding, keep showing the last uploaded frame instead of
+          // returning false (which flashes the empty scene / flickers on trim release).
+          if (!slot.tex) return false;
+          uploadVideoFrame = false;
+        }
         mediaW = slot.el.videoWidth || project.width;
         mediaH = slot.el.videoHeight || project.height;
       } else if (slot.el instanceof HTMLImageElement) {
@@ -757,7 +782,9 @@ export class WebGLCompositor {
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, slot.tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, slot.el as any);
+      if (uploadVideoFrame) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, slot.el as any);
+      }
       gl.uniform1i(uTex, 0);
       gl.uniform1i(uIsSolid, 0);
     }

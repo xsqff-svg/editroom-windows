@@ -112,3 +112,12 @@
 - 1280×736 项目：标题 size 140、italic、outline red #FF3B30 width 8、shadow blue #0044FF opacity .8 blur 16 distance 8 → `get_frame` 目视 = 手写/书法体（非 sans-serif）、斜体、红描边蓝阴影。
 - MCP `export` → 4.0s mp4（126,970 B），ffmpeg 抽帧目视确认导出与预览一致（自定义字体生效，未被替换）；UI 截图确认 Inspector 显示字体下拉（FZXiaoZhuanTi-S13T）、导入字体按钮、斜体、描边/阴影全套控件。
 - 上游 `liyujinyu/Editroom-Windows` 今日无更新：`git fetch origin` 0 commits ahead，远程 API 最新 commit 仍 `247b212`（2026-12-04 initial release），无新 Release。
+
+
+## 同步原版 1.3.11–1.3.12（2026-12-19）
+
+- **v1.3.11（裁剪播放）**：TimelinePanel 为 clip 左右 7px 加 `trimHover` 状态，hover/拖拽/播放重绘期间保持 `ew-resize` 光标（根容器拖拽时也强制）；WebGLCompositor 加 `videoSync` 记录每个活动视频的 playhead/source 目标，检测到裁剪/移动导致的映射跳变（>max(12.5ms, 0.25 帧)）立即精确 seek，clip 离开活动集合时清掉同步记录并在重新进入时强制 seek，避免裁剪后残留旧帧；视频 `readyState<2` 期间复用上一帧纹理，避免 seek/裁剪结束时闪黑。
+- **v1.3.12（分数帧率切点）**：ffmpeg.ts 导出加 `alignVideoBoundary`（按输出帧时钟对齐入出点）+ `totalFrames` 精确截帧；clip 源链按 `visFrames` 以 `trim=end_frame=N` 定帧数；overlay 位置提前 `1e-4s`、enable 窗口按精确边界、`eof_action=repeat`，避免 29.97 等帧率下首/末帧被小数舍入吞掉；最终 `trim=end_frame=totalFrames` 防音频尾巴多出黑帧。预览 `WebGLCompositor` 选 clip 加 `+1e-4` 容差。
+- **v1.3.12（标题光标）**：InspectorView 标题 textarea 用 `key={clip.id}` 并从 `project.clips` 按 id 现取 `text.string`，避免旧快照导致输入时光标跳末尾。
+- **验证**：`npm run typecheck` 通过；`npx vitest run` **10 文件 / 27 测试通过**（新增 `tests/fractionalCuts.test.ts`：29.97fps 281 帧切片像素断言）；CDP 实测：预览中 clip 边缘 cursor 在播放中保持 `ew-resize`；播放中裁剪头 0.0→0.3 预览连续无闪黑；裁剪头越过播放头后预览立即变黑、重新进入片段恢复；29.97 项目预览帧 271–274 暗 / 275–278 亮 / 279 黑 / 280 暗；标题中间输入选中位置保持；安装版 `D:\Editroom` 复测 smoke OK (47 tools)、光标 `ew-resize` 与标题插入光标正常。
+- **安装包**：`windows/dist/Editroom-Windows-Setup-1.0.0.exe`，94,117,345 B，sha256 `b1c0fd1022eb208c81cfabd393a73ce1a6383762a9f11ddbf766877751bf9d71`。

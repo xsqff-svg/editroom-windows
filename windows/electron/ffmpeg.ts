@@ -449,6 +449,20 @@ export interface RunningExport {
   promise: Promise<ExportResult>;
 }
 
+// Video edits are snapped to the project frame grid; align them to the output frame clock when
+// exporting so cuts land on whole output frames even at NTSC rates like 29.97/23.976.
+const CUT_TOLERANCE = 1e-4;
+function alignVideoBoundary(t: number, projectFps: number, outFps: number): number {
+  const outExact = Math.round(t * outFps) / outFps;
+  if (Math.abs(t - outExact) <= CUT_TOLERANCE) return outExact;
+  if (projectFps > 0) {
+    const idx = Math.round(t * projectFps);
+    if (Math.abs(t - idx / projectFps) <= 1e-5) return idx / outFps;
+  }
+  return t;
+}
+const fmtT = (t: number): string => t.toFixed(6);
+
 export function startExportProject(
   project: Project,
   options: ExportOptions,
@@ -470,6 +484,7 @@ export function startExportProject(
     const outW = options.width || project.width;
     const outH = options.height || project.height;
     const outFps = options.fps || project.fps || 30;
+    const totalFrames = Math.max(1, Math.round(exportDur * outFps));
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'er-export-'));
     try {
@@ -480,7 +495,7 @@ export function startExportProject(
       let inputIdx = 0;
 
       // Base black canvas input (index 0)
-      inputs.push('-f', 'lavfi', '-i', `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${exportDur.toFixed(4)}`);
+      inputs.push('-f', 'lavfi', '-i', `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${((totalFrames + 4) / outFps).toFixed(6)}`);
       const baseIdx = inputIdx++;
       let currentVideoLabel = `[${baseIdx}:v]`;
 
@@ -504,11 +519,23 @@ export function startExportProject(
           .sort((a, b) => a.start - b.start);
 
         for (let ci = 0; ci < clips.length; ci++) {
-          const clip = clips[ci];
+          const rawClip = clips[ci];
+          const alignedStart = alignVideoBoundary(rawClip.start, project.fps || 30, outFps);
+          const alignedEnd = alignVideoBoundary(rawClip.start + rawClip.duration, project.fps || 30, outFps);
+          if (alignedEnd <= alignedStart + 1e-9) continue;
+          const clip =
+            Math.abs(alignedStart - rawClip.start) < 1e-9 && Math.abs(alignedEnd - (rawClip.start + rawClip.duration)) < 1e-9
+              ? rawClip
+              : { ...rawClip, start: alignedStart, duration: alignedEnd - alignedStart };
           const visStart = Math.max(rangeStart, clip.start);
           const visEnd = Math.min(rangeEnd, clip.start + clip.duration);
-          const visDur = Math.max(0.03, visEnd - visStart);
+          if (visEnd <= visStart + 1e-9) continue;
+          const visDur = visEnd - visStart;
+          const visFrames = Math.max(1, Math.round(visDur * outFps));
           const offsetOnOut = Math.max(0, visStart - rangeStart);
+          // Start overlays a hair early so the output frame exactly on a cut never misses the incoming
+          // picture; the enable window below still ends before the next frame.
+          const placed = offsetOnOut <= CUT_TOLERANCE ? 0 : offsetOnOut - CUT_TOLERANCE;
 
           let srcInputIdx: number;
           const chain: string[] = [];
@@ -518,31 +545,31 @@ export function startExportProject(
               Math.round(clip.color.r * 255).toString(16).padStart(2, '0') +
               Math.round(clip.color.g * 255).toString(16).padStart(2, '0') +
               Math.round(clip.color.b * 255).toString(16).padStart(2, '0');
-            inputs.push('-f', 'lavfi', '-i', `color=c=0x${hex}:s=${outW}x${outH}:r=${outFps}:d=${visDur.toFixed(4)}`);
+            inputs.push('-f', 'lavfi', '-i', `color=c=0x${hex}:s=${outW}x${outH}:r=${outFps}:d=${((visFrames + 2) / outFps).toFixed(6)}`);
             srcInputIdx = inputIdx++;
-            chain.push('format=rgba');
+            chain.push(`fps=${outFps}`, `trim=end_frame=${visFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
           } else {
             const asset = clip.assetID ? assetMap.get(clip.assetID) : undefined;
             if (!asset || !fs.existsSync(asset.path)) continue;
             if (clip.kind === 'image') {
-              inputs.push('-loop', '1', '-t', visDur.toFixed(4), '-i', asset.path);
+              inputs.push('-loop', '1', '-t', (visDur + 0.2).toFixed(6), '-i', asset.path);
               srcInputIdx = inputIdx++;
-              chain.push(`fps=${outFps}`, 'format=rgba');
+              chain.push(`fps=${outFps}`, `trim=end_frame=${visFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
             } else {
               const s0 = Math.max(0, clipSourceTime(clip, visStart));
               const s1 = Math.max(s0 + 0.03, clipSourceTime(clip, visEnd));
               if (clip.freeze) {
-                inputs.push('-ss', s0.toFixed(4), '-i', asset.path);
+                inputs.push('-ss', s0.toFixed(6), '-i', asset.path);
                 srcInputIdx = inputIdx++;
-                chain.push(`trim=duration=0.1`, `tpad=stop_mode=clone:stop_duration=${visDur.toFixed(4)}`, `trim=duration=${visDur.toFixed(4)}`, 'setpts=PTS-STARTPTS', `fps=${outFps}`, 'format=rgba');
+                chain.push(`trim=duration=0.1`, `tpad=stop_mode=clone:stop_duration=${(visDur + 0.1).toFixed(6)}`, `fps=${outFps}`, `trim=end_frame=${visFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
               } else {
-                inputs.push('-ss', s0.toFixed(4), '-t', ((s1 - s0) + 0.25).toFixed(4), '-i', asset.path);
+                inputs.push('-ss', s0.toFixed(6), '-t', ((s1 - s0) + 0.25).toFixed(6), '-i', asset.path);
                 srcInputIdx = inputIdx++;
                 const avgSpeed = Math.max(0.05, (s1 - s0) / visDur);
-                chain.push(`trim=0:${(s1 - s0).toFixed(4)}`, 'setpts=PTS-STARTPTS');
+                chain.push(`trim=0:${(s1 - s0 + CUT_TOLERANCE).toFixed(6)}`, 'setpts=PTS-STARTPTS');
                 if (clip.reversed) chain.push('reverse', 'setpts=PTS-STARTPTS');
                 if (Math.abs(avgSpeed - 1) > 1e-3) chain.push(`setpts=${(1 / avgSpeed).toFixed(6)}*PTS`);
-                chain.push(`fps=${outFps}`, `trim=0:${visDur.toFixed(4)}`, 'setpts=PTS-STARTPTS', 'format=rgba');
+                chain.push(`fps=${outFps}`, `trim=end_frame=${visFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
               }
             }
           }
@@ -613,7 +640,7 @@ export function startExportProject(
           const ox = Math.round((outW - scaledW) / 2 + (clip.transform?.x ?? 0) * outW);
           const oy = Math.round((outH - scaledH) / 2 + (clip.transform?.y ?? 0) * outH);
           const overlayOpts = (from: number, to: number) =>
-            `overlay=x=${ox}:y=${oy}:enable='between(t,${from.toFixed(4)},${to.toFixed(4)})':eof_action=pass`;
+            `overlay=x=${ox}:y=${oy}:enable='between(t,${fmtT(Math.max(0, from - CUT_TOLERANCE))},${fmtT(to - 1e-6)})':eof_action=repeat`;
 
           const blendOn = blendIsActive(clip.blend) && clip.blend && !(wipeEnd > 0.02);
           if (blendOn && clip.blend) {
@@ -626,9 +653,9 @@ export function startExportProject(
             const padStart = offsetOnOut;
             const padEnd = Math.max(0, exportDur - offsetOnOut - visDur);
             const padChain = [...chain];
-            if (padStart > 0.0001) padChain.push(`tpad=start_mode=add:start_duration=${padStart.toFixed(4)}:color=black@0`);
-            if (padEnd > 0.0001) padChain.push(`tpad=stop_mode=add:stop_duration=${padEnd.toFixed(4)}:color=black@0`);
-            padChain.push(`trim=duration=${exportDur.toFixed(4)}`, 'setpts=PTS-STARTPTS', 'format=rgba');
+            if (padStart > 0.0001) padChain.push(`tpad=start_mode=add:start_duration=${fmtT(padStart)}:color=black@0`);
+            if (padEnd > 0.0001) padChain.push(`tpad=stop_mode=add:stop_duration=${fmtT(padEnd)}:color=black@0`);
+            padChain.push(`trim=end_frame=${totalFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
             if (op < 0.9999) padChain.push(`colorchannelmixer=aa=${op.toFixed(4)}`);
             const layerPre = `[vbl_${key}]`;
             filterParts.push(`[${srcInputIdx}:v]${padChain.join(',')}${layerPre}`);
@@ -696,17 +723,17 @@ export function startExportProject(
             const wipeExpr = `if(gte(X,W*(1-clip(T/${dur}+${wipeP0.toFixed(6)},0,1))),alpha(X,Y),0)`;
             const wOut = `[v_wipe_${ti}_${ci}]`;
             filterParts.push(
-              `${wipeSrc}format=rgba,trim=0:${wipeEnd.toFixed(4)},setpts=PTS-STARTPTS,` +
+              `${wipeSrc}format=rgba,trim=0:${fmtT(wipeEnd)},setpts=PTS-STARTPTS,` +
                 `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${wipeExpr}',` +
-                `setpts=PTS+${offsetOnOut.toFixed(4)}/TB${wOut}`
+                `setpts=PTS+${fmtT(placed)}/TB${wOut}`
             );
             let cur = `[v_comp_${ti}_${ci}a]`;
             filterParts.push(`${currentVideoLabel}${wOut}${overlayOpts(offsetOnOut, offsetOnOut + wipeEnd)}${cur}`);
             if (hasMain) {
               const mOut = `[v_main_${ti}_${ci}]`;
               filterParts.push(
-                `[vm_${ti}_${ci}]trim=start=${wipeEnd.toFixed(4)},setpts=PTS-STARTPTS,` +
-                  `setpts=PTS+${(offsetOnOut + wipeEnd).toFixed(4)}/TB${mOut}`
+                `[vm_${ti}_${ci}]trim=start=${fmtT(wipeEnd)},setpts=PTS-STARTPTS,` +
+                  `setpts=PTS+${fmtT(placed + wipeEnd)}/TB${mOut}`
               );
               const comp2 = `[v_comp_${ti}_${ci}b]`;
               filterParts.push(`${cur}${mOut}${overlayOpts(offsetOnOut + wipeEnd, offsetOnOut + visDur)}${comp2}`);
@@ -715,7 +742,7 @@ export function startExportProject(
             currentVideoLabel = cur;
           } else {
             // Shift PTS to clip timeline position
-            chain.push(`setpts=PTS+${offsetOnOut.toFixed(4)}/TB`);
+            chain.push(`setpts=PTS+${fmtT(placed)}/TB`);
             const clipLabel = `[vc_${ti}_${ci}]`;
             filterParts.push(`[${srcInputIdx}:v]${chain.join(',')}${clipLabel}`);
             const nextOutLabel = `[v_comp_${ti}_${ci}]`;
@@ -746,7 +773,7 @@ export function startExportProject(
       }
 
       // Finalize video format for H.264
-      filterParts.push(`${currentVideoLabel}format=yuv420p[vout]`);
+      filterParts.push(`${currentVideoLabel}trim=end_frame=${totalFrames},format=yuv420p[vout]`);
 
       // Audio track mixing
       const anySolo = project.audioTracks.some((t) => t.solo);

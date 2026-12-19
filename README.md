@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **47**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.10 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、均衡器完整预设与字幕字体/字间距/对齐/阴影。、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **47**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、均衡器完整预设与字幕字体/字间距/对齐/阴影。、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-18 同步原版 1.3.7–1.3.10（Grain/Blend、多选倒放/整组倒放、remove_range、按节复制粘贴与移除效果、标签拖拽、字幕/均衡器完善）后的重新打包版）：2e9add156e45696d66014ddd2dcde954fe27f4cb099326e515b513eb10f57aff
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-19 同步原版 1.3.11–1.3.12（裁剪播放稳定性/光标、分数帧率切点防黑帧、标题编辑光标）+ 1.3.7–1.3.10 全部功能后的重新打包版）：b1c0fd1022eb208c81cfabd393a73ce1a6383762a9f11ddbf766877751bf9d71
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -134,6 +134,13 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
 ```
 
 > `add_title` / `set_title_style` 另新增 `tracking`（字间距，字号百分比 -50..100）与 `shadow_angle`（阴影角度，0=上、90=右、180=下，默认 180）；轨道名可双击时间线轨道头重命名（`set_track {name}`）。
+
+### 4.1 裁剪播放稳定性、分数帧率切点与标题光标（同步原版 1.3.11–1.3.12）
+
+- **裁剪播放**：播放中拖动 clip 左右边缘时按工程帧对齐裁剪；鼠标移到 clip 左右 7px 显示 `ew-resize` 光标，播放中重绘也不会被重置。播放头被裁掉的区域立即从预览消失，不残留裁剪前旧帧；裁剪后重新进入 clip 时强制同步解码位置。
+- **避免裁剪闪黑**：视频元素 seek 解码期间沿用上一帧纹理，不再返回空帧导致预览短黑或裁剪结束时闪烁。
+- **分数帧率切点（29.97 / 23.976 等）**：导出时把 clip 入出点对齐到输出帧时钟，overlay 提前 0.1ms 启动并在切点前精确停用，且以 `eof_action=repeat` 防止最后一帧提前结束；成片按输出时钟精确截到总帧数。预览选 clip 使用 0.1ms 容差，切点帧不漏画面。验收：29.97fps 3 段（暗4帧 / 亮4帧 / 1帧黑缝 / 暗1帧）共 281 帧，271–274 暗、275–278 亮、279 黑、280 暗，预览与导出一致。
+- **标题编辑光标**：标题文本框按 clip id 重建并从当前工程实时取值，在文本中间输入时光标留在插入处，不再跳到末尾。
 
 ### 5. 音频效果
 

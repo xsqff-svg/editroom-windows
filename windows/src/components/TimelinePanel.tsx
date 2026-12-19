@@ -82,6 +82,7 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
     origEnd: number;
   } | null>(null);
   const [snapGuide, setSnapGuide] = useState<number | null>(null);
+  const [trimHover, setTrimHover] = useState<{ id: string; edge: 'L' | 'R' } | null>(null);
   const [editingTrack, setEditingTrack] = useState<string | null>(null);
   const [trackNameDraft, setTrackNameDraft] = useState('');
 
@@ -187,6 +188,7 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
+        cursor: dragState && (dragState.mode === 'trimL' || dragState.mode === 'trimR') ? 'ew-resize' : undefined,
       }}
       onPointerMove={handleGlobalMouseMove}
       onPointerUp={handleGlobalMouseUp}
@@ -609,9 +611,28 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                           ? 'var(--er-text-clip)'
                           : 'var(--er-video)';
 
+                    const trimHovered = trimHover?.id === clip.id ? trimHover.edge : null;
+                    const draggingTrim =
+                      dragState?.clipId === clip.id && (dragState.mode === 'trimL' || dragState.mode === 'trimR');
                     return (
                       <div
                         key={clip.id}
+                        onPointerMove={(e) => {
+                          if (activeTool === 'blade') return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const lx = e.clientX - rect.left;
+                          const edge: 'L' | 'R' | null = lx < 7 ? 'L' : lx > rect.width - 7 ? 'R' : null;
+                          if (!edge) {
+                            if (trimHover?.id === clip.id) setTrimHover(null);
+                          } else if (trimHover?.id !== clip.id || trimHover.edge !== edge) {
+                            setTrimHover({ id: clip.id, edge });
+                          }
+                        }}
+                        onPointerLeave={() => {
+                          if (dragState?.clipId !== clip.id) {
+                            setTrimHover((h) => (h?.id === clip.id ? null : h));
+                          }
+                        }}
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           if (activeTool === 'blade') {
@@ -648,7 +669,7 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                           background: bg,
                           border: selected ? '1.5px solid var(--er-selection)' : '1px solid var(--er-clip-stroke)',
                           overflow: 'hidden',
-                          cursor: activeTool === 'blade' ? 'crosshair' : 'grab',
+                          cursor: activeTool === 'blade' ? 'crosshair' : draggingTrim || trimHovered ? 'ew-resize' : 'grab',
                           display: 'flex',
                           alignItems: 'flex-start',
                           padding: '4px 7px',

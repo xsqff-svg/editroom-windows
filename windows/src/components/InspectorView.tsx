@@ -461,7 +461,8 @@ export const InspectorView: React.FC = () => {
           }
         >
           <textarea
-            value={clip.text.string}
+            key={clip.id}
+            value={project.clips.find((c) => c.id === clip.id)?.text.string ?? ''}
             onChange={(e) => setTitleStyle(clip.id, { string: e.target.value })}
             rows={3}
             style={{
