@@ -26,6 +26,27 @@ export interface FFmpegPaths {
   ffprobe: string;
 }
 
+let _filterScriptFlag: string | null = null;
+
+/**
+ * FFmpeg 8（libavutil >= 61）删掉了 `-filter_complex_script`，改成 `-/filter_complex`；
+ * 旧版 FFmpeg 7 及以下认后者不了。CI（choco 装最新 ffmpeg）9 个导出测试全挂在
+ * "Unrecognized option 'filter_complex_script'"（2026-12-19 run 50444401450）。
+ * 按 -version 里的 libavutil 主版本选一次，进程内缓存。
+ */
+async function filterScriptFlag(paths: FFmpegPaths): Promise<string> {
+  if (_filterScriptFlag) return _filterScriptFlag;
+  try {
+    const { stdout } = await execFileAsync(paths.ffmpeg, ['-hide_banner', '-version']);
+    const m = /libavutil\s+(\d+)\./.exec(stdout);
+    const major = m ? parseInt(m[1], 10) : 0;
+    _filterScriptFlag = major >= 61 ? '-/filter_complex' : '-filter_complex_script';
+  } catch {
+    _filterScriptFlag = '-filter_complex_script';
+  }
+  return _filterScriptFlag;
+}
+
 export function resolveFFmpeg(customFfmpeg?: string, customFfprobe?: string): FFmpegPaths {
   const ffmpeg = customFfmpeg && fs.existsSync(customFfmpeg) ? customFfmpeg : 'ffmpeg';
   let ffprobe = customFfprobe && fs.existsSync(customFfprobe) ? customFfprobe : 'ffprobe';
@@ -873,7 +894,8 @@ export function startExportProject(
       const ffArgs = [
         '-y',
         ...inputs,
-        '-filter_complex_script', filterScriptPath,
+        await filterScriptFlag(paths),
+        filterScriptPath,
         '-map', '[vout]',
         '-map', '[aout]',
         ...encArgs,
