@@ -271,6 +271,10 @@ export interface MediaAsset {
   hasAudio: boolean;
   codec?: string;
   thumbnailDataUrl?: string;
+  /** Horizontal sprite strip of evenly spaced stills across the asset (timeline filmstrip). */
+  filmstripDataUrl?: string;
+  /** Number of frames inside filmstripDataUrl (left-to-right, evenly spaced over asset.duration). */
+  filmstripFrames?: number;
   waveform?: number[];
   beats?: BeatAnalysis;
   transcript?: Transcript;

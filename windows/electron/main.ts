@@ -12,6 +12,7 @@ import {
   ensurePlayableProxy,
   extractContactSheetBase64,
   extractThumbnailDataUrl,
+  extractFilmstripDataUrl,
   extractWaveformPeaks,
   probeMedia,
   resolveFFmpeg,
@@ -520,7 +521,15 @@ if (process.argv.includes('--mcp')) {
       try {
         const asset = await probeMedia(f, ff);
         asset.playablePath = await ensurePlayableProxy(asset, cacheDir, ff);
-        asset.thumbnailDataUrl = await extractThumbnailDataUrl(asset, Math.min(0.5, asset.duration * 0.2), ff);
+        const [thumb, strip] = await Promise.all([
+          extractThumbnailDataUrl(asset, Math.min(0.5, asset.duration * 0.2), ff),
+          extractFilmstripDataUrl(asset, ff),
+        ]);
+        asset.thumbnailDataUrl = thumb;
+        if (strip) {
+          asset.filmstripDataUrl = strip.dataUrl;
+          asset.filmstripFrames = strip.frames;
+        }
         if (asset.hasAudio || asset.kind === 'audio') {
           asset.waveform = await extractWaveformPeaks(asset.playablePath ?? asset.path, 40, ff);
         }

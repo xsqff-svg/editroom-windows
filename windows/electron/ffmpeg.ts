@@ -200,6 +200,74 @@ export async function extractThumbnailDataUrl(
   }
 }
 
+/**
+ * Build a horizontal filmstrip sprite of evenly spaced stills across a video asset.
+ * Short/medium clips decode once with fps+tile (fast and accurate); long clips use parallel
+ * fast seeks so import stays responsive. Returned as a JPEG data URL plus frame count; the
+ * timeline tiles slices of this sprite across each clip (CapCut-style filmstrip thumbnails).
+ */
+export async function extractFilmstripDataUrl(
+  asset: MediaAsset,
+  paths = resolveFFmpeg()
+): Promise<{ dataUrl: string; frames: number } | undefined> {
+  if (asset.kind !== 'video' || !(asset.duration > 0)) return undefined;
+  const frames = Math.min(24, Math.max(8, Math.ceil(Math.max(0.2, asset.duration) * 1.5)));
+  const jpegArgs = ['-frames:v', '1', '-q:v', '6', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'];
+  const toResult = (stdout: Buffer) =>
+    stdout && stdout.length > 0 ? { dataUrl: `data:image/jpeg;base64,${stdout.toString('base64')}`, frames } : undefined;
+  try {
+    if (asset.duration <= 60) {
+      const { stdout } = await execFileAsync(
+        paths.ffmpeg,
+        [
+          '-y', '-v', 'error', '-i', asset.path,
+          '-vf', `fps=${frames}/${asset.duration},scale=160:-2,setsar=1,tile=${frames}x1`,
+          ...jpegArgs,
+        ],
+        { encoding: 'buffer', maxBuffer: 1024 * 1024 * 16 }
+      );
+      const ok = toResult(stdout);
+      if (ok) return ok;
+    }
+    // Long clips: seek to evenly spaced sample times in parallel (accurate seeks, no keyframe-only shortcut).
+    const last = Math.max(0, asset.duration - 0.05);
+    const times = Array.from({ length: frames }, (_, i) =>
+      Math.min(last, (i / frames) * asset.duration)
+    );
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'er-strip-'));
+    try {
+      const files = new Array<string>(times.length);
+      let nextIdx = 0;
+      const worker = async () => {
+        while (nextIdx < times.length) {
+          const i = nextIdx++;
+          const out = path.join(tmpDir, `f${i}.jpg`);
+          await execFileAsync(paths.ffmpeg, [
+            '-y', '-v', 'error', '-ss', times[i].toFixed(3), '-i', asset.path,
+            '-vf', 'scale=160:-2,setsar=1', '-frames:v', '1', '-q:v', '6', out,
+          ]);
+          files[i] = out;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, times.length) }, worker));
+      const inputs = files.flatMap((f) => ['-i', f]);
+      const filter =
+        files.map((_, i) => `[${i}:v]`).join('') +
+        `hstack=inputs=${frames}[strip]`;
+      const { stdout } = await execFileAsync(
+        paths.ffmpeg,
+        ['-y', '-v', 'error', ...inputs, '-filter_complex', filter, '-map', '[strip]', ...jpegArgs],
+        { encoding: 'buffer', maxBuffer: 1024 * 1024 * 16 }
+      );
+      return toResult(stdout);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 export async function extractContactSheetBase64(
   asset: MediaAsset,
   frames = 6,

@@ -18,9 +18,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
-import { MediaAsset, Track } from '../shared/types';
+import { Clip, MediaAsset, Track } from '../shared/types';
 import { getClipName, projectDuration } from '../shared/timelineOps';
 import { useI18n } from '../shared/i18n';
+import { clipPlaybackSourceTime } from '../shared/speedRamp';
 
 const RULER_H = 26;
 const TRACK_H = 54;
@@ -39,6 +40,68 @@ const WaveformMini: React.FC<{ peaks: number[]; width: number; height: number }>
         return <rect key={i} x={i * (width / bars)} y={y} width={Math.max(1.5, width / bars - 1)} height={bh} rx={1} fill="var(--er-text)" />;
       })}
     </svg>
+  );
+};
+
+const Filmstrip: React.FC<{ clip: Clip; asset: MediaAsset; width: number; pxPerSec: number }> = ({
+  clip,
+  asset,
+  width,
+  pxPerSec,
+}) => {
+  const url = asset.filmstripDataUrl || asset.thumbnailDataUrl;
+  if (!url || width < 12) return null;
+  const frames = asset.filmstripDataUrl ? Math.max(1, asset.filmstripFrames || 1) : 1;
+  const aspect = asset.width > 0 && asset.height > 0 ? asset.width / asset.height : 16 / 9;
+  const tileH = TRACK_H - 10;
+  const tileW = Math.max(20, Math.min(140, tileH * aspect));
+  const count = Math.max(1, Math.min(90, Math.ceil(width / tileW)));
+  const dur = asset.duration > 0 ? asset.duration : Math.max(0.001, clip.duration);
+  const tiles: React.ReactNode[] = [];
+  for (let i = 0; i < count; i++) {
+    const rawTl = clip.start + ((i + 0.5) * tileW) / Math.max(1, pxPerSec);
+    const tl = Math.min(clip.start + clip.duration - 1e-4, Math.max(clip.start, rawTl));
+    let src = clipPlaybackSourceTime(clip, tl, asset.duration > 0 ? asset.duration : undefined);
+    if (!Number.isFinite(src)) src = 0;
+    src = Math.max(0, Math.min(dur, src));
+    const f = frames > 1 ? Math.min(frames - 1, Math.max(0, Math.floor((src / dur) * frames))) : 0;
+    tiles.push(
+      <div
+        key={i}
+        style={{
+          flex: '0 0 auto',
+          width: tileW,
+          height: '100%',
+          backgroundImage: `url(${url})`,
+          backgroundRepeat: 'no-repeat',
+          backgroundSize: `${frames * tileW}px 100%`,
+          backgroundPosition: `-${f * tileW}px 0`,
+        }}
+      />
+    );
+  }
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        overflow: 'hidden',
+        pointerEvents: 'none',
+        opacity: 0.94,
+      }}
+    >
+      {tiles}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background:
+            'linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.08) 46%, rgba(0,0,0,0.3) 100%)',
+          pointerEvents: 'none',
+        }}
+      />
+    </div>
   );
 };
 
@@ -678,21 +741,8 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                         {clip.kind === 'audio' && asset?.waveform && (
                           <WaveformMini peaks={asset.waveform} width={width} height={TRACK_H - 8} />
                         )}
-                        {clip.kind === 'video' && asset?.thumbnailDataUrl && width > 42 && (
-                          <img
-                            src={asset.thumbnailDataUrl}
-                            alt=""
-                            style={{
-                              position: 'absolute',
-                              left: 0,
-                              top: 0,
-                              height: '100%',
-                              width: 56,
-                              objectFit: 'cover',
-                              opacity: 0.35,
-                              pointerEvents: 'none',
-                            }}
-                          />
+                        {(clip.kind === 'video' || clip.kind === 'image') && asset && (
+                          <Filmstrip clip={clip} asset={asset} width={width} pxPerSec={pxPerSec} />
                         )}
                         <span
                           style={{
@@ -704,6 +754,7 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             color: 'var(--er-text)',
+                            textShadow: '0 1px 3px rgba(0,0,0,0.95)',
                           }}
                         >
                           {getClipName(project, clip)}

@@ -121,3 +121,12 @@
 - **v1.3.12（标题光标）**：InspectorView 标题 textarea 用 `key={clip.id}` 并从 `project.clips` 按 id 现取 `text.string`，避免旧快照导致输入时光标跳末尾。
 - **验证**：`npm run typecheck` 通过；`npx vitest run` **10 文件 / 27 测试通过**（新增 `tests/fractionalCuts.test.ts`：29.97fps 281 帧切片像素断言）；CDP 实测：预览中 clip 边缘 cursor 在播放中保持 `ew-resize`；播放中裁剪头 0.0→0.3 预览连续无闪黑；裁剪头越过播放头后预览立即变黑、重新进入片段恢复；29.97 项目预览帧 271–274 暗 / 275–278 亮 / 279 黑 / 280 暗；标题中间输入选中位置保持；安装版 `D:\Editroom` 复测 smoke OK (47 tools)、光标 `ew-resize` 与标题插入光标正常。
 - **安装包**：`windows/dist/Editroom-Windows-Setup-1.0.0.exe`，94,117,345 B，sha256 `b1c0fd1022eb208c81cfabd393a73ce1a6383762a9f11ddbf766877751bf9d71`。
+
+
+## 时间线胶片条缩略图（CapCut style，2026-12-20）
+
+- `MediaAsset` 新增 `filmstripDataUrl`（横向 JPEG 精灵图）与 `filmstripFrames`（精灵图帧数）；`electron/ffmpeg.ts` 新增 `extractFilmstripDataUrl`：帧数 `min(24, max(8, ceil(duration*1.5)))`；≤60s 用单次 `fps=N/duration,scale=160:-2,setsar=1,tile=Nx1` 解码输出 JPEG（16.8s 1080p ≈1.0s），>60s 用 4 并发精确 seek 各抽单帧再 hstack。**不要用 `-skip_frame nokey`**：多数视频关键帧间隔大，会得到大量重复帧/空输出，且全范围 YUV 喂 MJPEG 可能报错。原首帧 `thumbnailDataUrl` 仍保留给媒体库/兜底。
+- `main.ts importMediaPaths`：缩略图与胶片条 `Promise.all` 并行生成；16.8s 41MB 1080p 整次 import 约 2.2s。
+- `TimelinePanel` 新增 `Filmstrip` 组件：tile 高 `TRACK_H-10`、宽按素材宽高比夹在 20–140px；每个 tile 用同一张精灵图 `backgroundSize: frames*tileW px 100%`、`backgroundPosition: -frame*tileW 0`；源时间通过 `clipPlaybackSourceTime(clip, tl, asset.duration)` 计算（裁剪/倒放/变速/定格都跟随），图片或无胶片条旧工程退回 `thumbnailDataUrl` 单帧平铺；叠暗色渐变 + 文字阴影保证文件名可读。音频波形轨不变。
+- 验证：`typecheck` 通过；`vitest` **11 文件 / 28 测试通过**（新增 `tests/filmstrip.test.ts` 验证精灵图帧数/尺寸/亮度随时间递增、音频返回 undefined）；CDP 实测 16.833s 片段 14 个 tile、14 个不同 backgroundPosition、截图目检每张静帧不同且无黑块；裁剪到 8–16.833s 后首帧位置从源 8s 附近开始；安装版复测 14 tile / 14 unique。
+- 安装包：`windows/dist/Editroom-Windows-Setup-1.0.0.exe`，94,119,421 B，sha256 `685b494bf1e446a4a577ca595a926c87feda1ab3d977e9fe27007e8521ef92aa`。
