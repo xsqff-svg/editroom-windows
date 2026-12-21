@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
     "package:dir": "npm run build && electron-builder --win --dir",
+    "prepackage:win": "node scripts/patch-electron-builder-nsis.mjs",
     "package:win": "npm run build && electron-builder --win nsis"
   },
   "license": "MIT",

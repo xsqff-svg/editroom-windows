@@ -130,3 +130,16 @@
 - `TimelinePanel` 新增 `Filmstrip` 组件：tile 高 `TRACK_H-10`、宽按素材宽高比夹在 20–140px；每个 tile 用同一张精灵图 `backgroundSize: frames*tileW px 100%`、`backgroundPosition: -frame*tileW 0`；源时间通过 `clipPlaybackSourceTime(clip, tl, asset.duration)` 计算（裁剪/倒放/变速/定格都跟随），图片或无胶片条旧工程退回 `thumbnailDataUrl` 单帧平铺；叠暗色渐变 + 文字阴影保证文件名可读。音频波形轨不变。
 - 验证：`typecheck` 通过；`vitest` **11 文件 / 28 测试通过**（新增 `tests/filmstrip.test.ts` 验证精灵图帧数/尺寸/亮度随时间递增、音频返回 undefined）；CDP 实测 16.833s 片段 14 个 tile、14 个不同 backgroundPosition、截图目检每张静帧不同且无黑块；裁剪到 8–16.833s 后首帧位置从源 8s 附近开始；安装版复测 14 tile / 14 unique。
 - 安装包：`windows/dist/Editroom-Windows-Setup-1.0.0.exe`，94,119,421 B，sha256 `685b494bf1e446a4a577ca595a926c87feda1ab3d977e9fe27007e8521ef92aa`。
+
+
+## 同步原版 main 2026-12-21（项目操作、切换保护、覆盖报告、音频轨避让）
+
+- **上游提交**：`005e051`（AI 应用创建/打开/保存项目）、`57d7453`（标签页切换后防止 AI 改错项目）、`a0f9e9d`（告知 AI 哪些片段被覆盖）、`6abf060`（视频声音避开已占用音轨）。`f4c78d0`（macOS AVAssetReader 停帧兜底）与 `16773e9`（Swift SelfTest 拆分）为 macOS 专属实现/测试，不移植。
+- **项目 MCP**：`mcpServer.ts` 新增 `new_project`、`open_project` 定义并扩展 `save_project {path?,overwrite?}`，总数 47→49；`main.ts` 负责路径校验/扩展名补全/存在性与目录检查/原子写入（先读 `__get_project_raw`，写临时文件后 rename）、`missing_media` 检查和 `open_project` 已打开复用；`editorStore.ts` 的 WorkspaceTab 新增 `instanceId`，新增内部命令 `__mcp_list_tabs / __mcp_select_tab / __mcp_load_project / __mcp_new_project / __mcp_active_place / __mark_project_saved / __project_summary`，`__get_project_raw` 返回 `tabId`；`save_project` 写回前把 `project.name` 设为文件名并更新标签页文件路径/未保存标记。
+- **标签页保护**：`EditroomMCPServer` 按 `sessionId || clientName` 保存项目位置；每次工具调用前用内部 `__mcp_active_place` 读取当前前台实例，若与记录实例不同则非 `get_project/new_project/open_project/list_looks` 工具返回拒绝文本且不执行；`get_project` 允许并追加 `Note:`，然后把归属更新到当前前台；`new_project/open_project` 成功后重新读取归属；`save_project` 成功后刷新路径/标题。单测用 mock executor 覆盖拒绝→提示→允许→`new_project` 切换。
+- **覆盖报告**：`timelineOps.ts` 新增纯函数 `overwrittenClips(before, after, keptIds)`，按同轨道/同素材/同类型/原始范围内对比，区分 `trimmed / split / removed` 并输出前后范围；`add_clip/add_title/add_solid/move_clip/trim_clip/duplicate_clip` 接入 `overwrote` + `note`。`duplicateSelected(atTime?)` 返回副本数组，MCP `duplicate_clip` 支持 `start` 并返回 `copies`。
+- **音频轨**：`addClipFromAsset` 的联动音频改为 `findFreeTrack` 无空闲则自动新建音轨（不再回退 A1 覆盖）；无声音视频 `add_clip` 返回 `note`。
+- **打包修复**：electron-builder 26.18.0 的 NSIS 在 Windows 生成卸载器后可能被杀毒软件短暂锁定，随后 makensis 报 `failed opening file ...__uninstaller.exe`；`windows/scripts/patch-electron-builder-nsis.mjs` 幂等修补 `app-builder-lib/out/targets/nsis/NsisTarget.js`，在 `wineVm.exec` 生成卸载器后等待文件可读写（r+ 打开成功，最多 30 秒）再执行 signIf/最终 makensis，并接入 `package:win` 前置 `prepackage:win`。
+- **测试**：`typecheck` 通过；`vitest` **12 文件 / 31 测试通过**（新增 `tests/upstream1221.test.ts`：覆盖报告 trimmed/split/removed、音轨占用时创建 A3、mock MCP 切标签拒绝→提示→放行/新项目；`mcpServer.test.ts` 断言 49 工具含新三工具）。
+- **实测（开发版 + 安装版 `D:\Editroom`）**：MCP 49 工具；`new_project` 带路径/无路径/已存在/缺目录；`save_project` 另存、覆盖、未保存报错、拒绝另一标签页占用；`open_project` 存在复用（`was_open:true`）、非法 JSON/非工程/缺失文件报错、`missing_media` 正确列出；A1/A2 占用时带声音视频链接音频进 A3 且不覆盖；静音视频 note；`add_solid` 裁剪覆盖报告；`duplicate_clip start:8` 生效；真实点击时间线标签切换后 `add_title` 被拒绝，`get_project` 返回 Note 后 `add_title` 恢复；安装版 smoke OK。
+- **安装包**：`windows/dist/Editroom-Windows-Setup-1.0.0.exe`，94,126,960 B，sha256 `2df7cc4dcdb7ce553e679451fd82457433635de3a6c87f8010f9509e1be82d53`；静默安装到 `D:\Editroom` 成功。

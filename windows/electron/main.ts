@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { AppSettings, ExportOptions, MediaAsset, Project } from '../src/shared/types';
@@ -562,9 +563,206 @@ if (process.argv.includes('--mcp')) {
     });
   }
 
-  async function executeMcpTool(tool: string, args: Record<string, any>, client: string): Promise<MCPContentBlock[]> {
-    mainWindow?.webContents.send('mcp:activity', { tool, client, active: true });
+  function expandPathArg(value: unknown): string {
+    let raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw) throw new Error('path is needed.');
+    if (raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\')) raw = os.homedir() + raw.slice(1);
+    if (!path.isAbsolute(raw)) {
+      throw new Error('Give the whole path, like C:\\Videos\\My Film.editroom.json (or ~/...).');
+    }
+    return path.resolve(raw);
+  }
+
+  function isProjectFileExt(p: string): boolean {
+    return /\.(editroom\.json|editroom|json|room)$/i.test(p);
+  }
+
+  function ensureProjectExt(p: string): string {
+    return isProjectFileExt(p) ? p : `${p}.editroom.json`;
+  }
+
+  function sameFilePath(a: string, b: string): boolean {
+    const norm = (x: string) => {
+      try {
+        return fs.realpathSync.native(x);
+      } catch {
+        return path.resolve(x);
+      }
+    };
+    return norm(a).toLowerCase() === norm(b).toLowerCase();
+  }
+
+  function projectDisplayName(filePath: string): string {
+    return path.basename(filePath).replace(/\.editroom\.json$|\.editroom$|\.json$|\.room$/i, '') || 'Untitled';
+  }
+
+  function resolveSaveTarget(
+    raw: unknown,
+    opts: {
+      ownPath?: string | null;
+      overwrite?: boolean;
+      otherPaths?: string[];
+      requireNotExist?: boolean;
+    } = {}
+  ): string {
+    const target = ensureProjectExt(expandPathArg(raw));
+    let st: fs.Stats | null = null;
     try {
+      st = fs.statSync(target);
+    } catch {
+      st = null;
+    }
+    if (st?.isDirectory()) {
+      throw new Error(`${target} is a folder. Add a file name, like ${path.join(target, 'My Film.editroom.json')}.`);
+    }
+    const parent = path.dirname(target);
+    let parentSt: fs.Stats | null = null;
+    try {
+      parentSt = fs.statSync(parent);
+    } catch {
+      parentSt = null;
+    }
+    if (!parentSt?.isDirectory()) throw new Error(`There's no folder at ${parent}.`);
+    const own = opts.ownPath ?? null;
+    if (!own || !sameFilePath(own, target)) {
+      if ((opts.otherPaths ?? []).some((p) => p && sameFilePath(p, target))) {
+        throw new Error(`${path.basename(target)} is open in another tab. Save under another name.`);
+      }
+      if (st) {
+        if (opts.requireNotExist) {
+          throw new Error(`There's already a file at ${target}. Choose another name, or use open_project to open it.`);
+        }
+        if (!opts.overwrite) {
+          throw new Error(`There's already a file at ${target}. Choose another name, or set overwrite if the person wants it replaced.`);
+        }
+      }
+    }
+    return target;
+  }
+
+  function loadProjectFile(raw: unknown): { filePath: string; project: Project } {
+    const filePath = expandPathArg(raw);
+    if (!isProjectFileExt(filePath)) {
+      throw new Error(`${path.basename(filePath)} isn't an Editroom project (.editroom.json). To add media, use import_media.`);
+    }
+    let st: fs.Stats | null = null;
+    try {
+      st = fs.statSync(filePath);
+    } catch {
+      st = null;
+    }
+    if (!st || st.isDirectory()) throw new Error(`There's no file at ${filePath}.`);
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.clips) || !Array.isArray(parsed.assets)) {
+        throw new Error('not a project');
+      }
+      return { filePath, project: parsed as Project };
+    } catch {
+      throw new Error(`Couldn't open ${path.basename(filePath)}: it can't be read, or it isn't an Editroom project.`);
+    }
+  }
+
+  function writeProjectFile(target: string, project: Project): void {
+    const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(project, null, 2), 'utf8');
+      fs.renameSync(tmp, target);
+    } catch (err) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        // ignore cleanup failure
+      }
+      throw new Error(`Couldn't save to ${target}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  function openedJson(summary: any): Record<string, any> {
+    const out: Record<string, any> = {
+      name: summary.name,
+      path: summary.path ?? null,
+      clips: summary.clips,
+      media: summary.media,
+      sequence: summary.sequence,
+    };
+    const missing = (summary.assets ?? [])
+      .filter((a: { path?: string }) => {
+        if (!a.path) return true;
+        let p = a.path;
+        try {
+          if (!path.isAbsolute(p) && summary.path) p = path.resolve(path.dirname(summary.path), p);
+          return !fs.existsSync(p);
+        } catch {
+          return true;
+        }
+      })
+      .map((a: { name: string; path: string }) => ({ name: a.name, path: a.path }));
+    if (missing.length > 0) out.missing_media = missing;
+    return out;
+  }
+
+  async function executeMcpTool(tool: string, args: Record<string, any>, client: string): Promise<MCPContentBlock[]> {
+    if (tool !== '__mcp_active_place') mainWindow?.webContents.send('mcp:activity', { tool, client, active: true });
+    try {
+      if (tool === '__mcp_active_place') {
+        const place = await invokeRendererMcp('__mcp_active_place', {}, client);
+        return [{ type: 'text', text: JSON.stringify(place) }];
+      }
+
+      if (tool === 'new_project') {
+        const target =
+          args.path !== undefined && args.path !== null && String(args.path).trim() !== ''
+            ? resolveSaveTarget(args.path, { requireNotExist: true, overwrite: false })
+            : null;
+        const created: any = await invokeRendererMcp(
+          '__mcp_new_project',
+          { name: target ? projectDisplayName(target) : undefined },
+          client
+        );
+        if (target) {
+          writeProjectFile(target, created.project as Project);
+          await invokeRendererMcp('__mark_project_saved', { filePath: target, tab_id: created.tabId }, client);
+        }
+        const summary = await invokeRendererMcp('__project_summary', {}, client);
+        return [{ type: 'text', text: JSON.stringify(openedJson(summary), null, 2) }];
+      }
+
+      if (tool === 'open_project') {
+        const { filePath, project } = loadProjectFile(args.path);
+        const tabs: Array<{ id: string; filePath: string | null }> = await invokeRendererMcp('__mcp_list_tabs', {}, client);
+        const existing = tabs.find((tb) => tb.filePath && sameFilePath(tb.filePath, filePath));
+        if (existing) {
+          await invokeRendererMcp('__mcp_select_tab', { tab_id: existing.id }, client);
+        } else {
+          await invokeRendererMcp('__mcp_load_project', { project, filePath }, client);
+        }
+        const summary = await invokeRendererMcp('__project_summary', {}, client);
+        const out = openedJson(summary);
+        if (existing) out.was_open = true;
+        return [{ type: 'text', text: JSON.stringify(out, null, 2) }];
+      }
+
+      if (tool === 'save_project') {
+        const raw: any = await invokeRendererMcp('__get_project_raw', {}, client);
+        const tabs: Array<{ id: string; filePath: string | null }> = await invokeRendererMcp('__mcp_list_tabs', {}, client);
+        const otherPaths = tabs.filter((tb) => tb.id !== raw.tabId).map((tb) => tb.filePath || '').filter(Boolean);
+        const hasPathArg = args.path !== undefined && args.path !== null && String(args.path).trim() !== '';
+        if (!hasPathArg && !raw.filePath) {
+          throw new Error('This project has never been saved. Give a path to save it to, or ask the person to save it (File > Save).');
+        }
+        const target = hasPathArg
+          ? resolveSaveTarget(args.path, {
+              ownPath: raw.filePath,
+              overwrite: Boolean(args.overwrite),
+              otherPaths,
+            })
+          : path.resolve(String(raw.filePath));
+        writeProjectFile(target, { ...(raw.project as Project), name: projectDisplayName(target) });
+        await invokeRendererMcp('__mark_project_saved', { filePath: target, tab_id: raw.tabId }, client);
+        const summary: any = await invokeRendererMcp('__project_summary', {}, client);
+        return [{ type: 'text', text: JSON.stringify({ saved: true, name: summary.name, path: target }, null, 2) }];
+      }
       const settings = loadSettings();
       const ff = resolveFFmpeg(settings.ffmpegPath, settings.ffprobePath);
       const cacheDir = path.join(app.getPath('userData'), 'analysis');
@@ -706,13 +904,6 @@ if (process.argv.includes('--mcp')) {
         return [{ type: 'text', text: JSON.stringify(out, null, 2) }];
       }
 
-      if (tool === 'save_project') {
-        const saved = await invokeRendererMcp('__get_project_raw', {}, client);
-        if (!saved.filePath) throw new Error('Project has not been saved to a file yet. Please save from File/Titlebar first.');
-        fs.writeFileSync(saved.filePath, JSON.stringify(saved.project, null, 2), 'utf8');
-        return [{ type: 'text', text: `Saved to ${saved.filePath}` }];
-      }
-
       if (tool === 'export') {
         const raw = await invokeRendererMcp('__get_project_raw', {}, client);
         const proj: Project = raw.project;
@@ -754,7 +945,7 @@ if (process.argv.includes('--mcp')) {
       const result = await invokeRendererMcp(tool, args, client);
       return [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }];
     } finally {
-      mainWindow?.webContents.send('mcp:activity', { tool, client, active: false });
+      if (tool !== '__mcp_active_place') mainWindow?.webContents.send('mcp:activity', { tool, client, active: false });
     }
   }
 

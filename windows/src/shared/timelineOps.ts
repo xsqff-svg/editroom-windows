@@ -114,6 +114,56 @@ export function unlockedIds(project: Project, ids: Set<string>): Set<string> {
   return out;
 }
 
+export interface OverwrittenClip {
+  id: string;
+  name: string;
+  kind: Clip['kind'];
+  track: string;
+  change: 'removed' | 'trimmed' | 'split';
+  was: { start: number; end: number };
+  now?: Array<{ start: number; end: number }>;
+}
+
+/** Clips that sat underneath a place/move/trim/duplicate edit and were removed, trimmed or split by it. */
+export function overwrittenClips(before: Project, after: Project, keptIds: Iterable<string>): OverwrittenClip[] {
+  const kept = new Set(keptIds);
+  const known = new Set(before.clips.map((c) => c.id));
+  const eps = 1e-6;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const hit: OverwrittenClip[] = [];
+  for (const c of before.clips) {
+    if (kept.has(c.id)) continue;
+    const left = after.clips
+      .filter((n) => {
+        if (n.id === c.id) return true;
+        return (
+          !known.has(n.id) &&
+          !kept.has(n.id) &&
+          n.trackID === c.trackID &&
+          n.kind === c.kind &&
+          n.assetID === c.assetID &&
+          n.start >= c.start - eps &&
+          n.start + n.duration <= c.start + c.duration + eps
+        );
+      })
+      .sort((a, b) => a.start - b.start);
+    if (left.length === 1 && Math.abs(left[0].start - c.start) < eps && Math.abs(left[0].start + left[0].duration - (c.start + c.duration)) < eps) {
+      continue;
+    }
+    const out: OverwrittenClip = {
+      id: c.id,
+      name: getClipName(before, c),
+      kind: c.kind,
+      track: getTrackLabel(before, c.trackID),
+      change: left.length === 0 ? 'removed' : left.length === 1 ? 'trimmed' : 'split',
+      was: { start: r3(c.start), end: r3(c.start + c.duration) },
+    };
+    if (left.length > 0) out.now = left.map((n) => ({ start: r3(n.start), end: r3(n.start + n.duration) }));
+    hit.push(out);
+  }
+  return hit;
+}
+
 function clampFades(clip: Clip): Clip {
   const fadeIn = Math.min(Math.max(0, clip.fadeIn), clip.duration);
   const fadeOut = Math.min(Math.max(0, clip.fadeOut), clip.duration - fadeIn);
@@ -284,7 +334,8 @@ export function addClipFromAsset(
   const added: Clip[] = [primary];
 
   if (asset.kind === 'video' && asset.hasAudio) {
-    let audioTrack = findFreeTrack(next, 'audio', start, duration) ?? next.audioTracks[0];
+    // Linked sound goes on an audio track that is free there; create a new one if every track is busy.
+    let audioTrack = findFreeTrack(next, 'audio', start, duration);
     if (!audioTrack) {
       const created = addTrack(next, 'audio');
       next = created.project;

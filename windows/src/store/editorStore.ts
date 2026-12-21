@@ -53,6 +53,8 @@ export type InspectorSectionName =
 
 export interface WorkspaceTab {
   id: string;
+  /** Unique per loaded project instance; used by MCP to notice tab/project switches. */
+  instanceId: string;
   filePath: string | null;
   dirty: boolean;
   project: Project;
@@ -145,7 +147,7 @@ export interface EditorState {
   deleteSelected: (ripple?: boolean) => void;
   closeGaps: (trackID: string) => void;
   detachAudio: (clipID: string) => void;
-  duplicateSelected: () => void;
+  duplicateSelected: (atTime?: number) => Clip[];
   toggleFreeze: (clipID: string) => void;
   toggleReverse: (clipID: string) => void;
   reverseSelected: (asGroup?: boolean) => void;
@@ -181,6 +183,7 @@ export interface EditorState {
 
 const initialTab: WorkspaceTab = {
   id: uid(),
+  instanceId: uid(),
   filePath: null,
   dirty: false,
   project: createDefaultProject('Untitled'),
@@ -238,6 +241,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const baseName = lang === 'en' ? 'Untitled' : '未命名';
     const tab: WorkspaceTab = {
       id: uid(),
+      instanceId: uid(),
       filePath: null,
       dirty: false,
       project: createDefaultProject(`${baseName} ${get().tabs.length + 1}`),
@@ -283,6 +287,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const name = filePath ? filePath.split(/[\\/]/).pop()?.replace(/\.editroom\.json$|\.json$/i, '') || project.name : project.name;
     const tab: WorkspaceTab = {
       id: uid(),
+      instanceId: uid(),
       filePath,
       dirty: false,
       project: { ...project, name },
@@ -601,16 +606,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   closeGaps: (trackID) => get().commit((p) => ops.closeGapsOnTrack(p, trackID)),
   detachAudio: (clipID) => get().commit((p) => ops.detachAudio(p, clipID)),
 
-  duplicateSelected: () => {
+  duplicateSelected: (atTime) => {
     const id = get().selectedClipIds[0];
-    if (!id) return;
+    if (!id) return [];
     let copies: Clip[] = [];
     get().commit((p) => {
-      const res = ops.duplicateClip(p, id);
+      const res = ops.duplicateClip(p, id, atTime);
       copies = res.copies;
       return res.project;
     });
     if (copies[0]) set({ selectedClipIds: [copies[0].id] });
+    return copies;
   },
 
   toggleFreeze: (clipID) => get().commit((p) => ops.toggleFreezeFrame(p, clipID)),
@@ -813,6 +819,32 @@ export async function handleMcpCommandFromMain(
 ): Promise<any> {
   const store = useEditorStore.getState();
   const project = store.activeProject();
+  const snapshot = () => useEditorStore.getState().activeProject();
+  const overwriteFields = (before: Project, kept: Iterable<string>, payload: Record<string, any>) => {
+    const hits = ops.overwrittenClips(before, snapshot(), kept);
+    if (hits.length === 0) return payload;
+    const note =
+      "These clips were underneath and were overwritten. If that wasn't intended, undo with history; moving the clip away again doesn't bring them back.";
+    return { ...payload, overwrote: hits, note: payload.note ? `${payload.note} ${note}` : note };
+  };
+  const summarizeTab = () => {
+    const tab = useEditorStore.getState().activeTab();
+    const p = tab.project;
+    return {
+      tabId: tab.id,
+      name: p.name,
+      path: tab.filePath,
+      clips: p.clips.length,
+      media: p.assets.length,
+      sequence: {
+        width: p.width,
+        height: p.height,
+        fps: p.fps,
+        duration: Number(ops.projectDuration(p).toFixed(3)),
+      },
+      assets: p.assets.map((a) => ({ name: a.name, path: a.path })),
+    };
+  };
 
   switch (tool) {
     case '__register_assets': {
@@ -866,12 +898,98 @@ export async function handleMcpCommandFromMain(
       return { ok: true };
     }
     case '__get_project_raw': {
-      const tab = store.activeTab();
-      return { project: tab.project, filePath: tab.filePath };
+      const tab = useEditorStore.getState().activeTab();
+      return { project: tab.project, filePath: tab.filePath, tabId: tab.id };
+    }
+    case '__mcp_list_tabs': {
+      const st = useEditorStore.getState();
+      return st.tabs.map((tb) => ({
+        id: tb.id,
+        filePath: tb.filePath,
+        instanceId: tb.instanceId,
+        active: tb.id === st.activeTabId,
+        name: tb.project.name,
+      }));
+    }
+    case '__mcp_select_tab': {
+      const tabId = String(args.tab_id || '');
+      if (!useEditorStore.getState().tabs.some((tb) => tb.id === tabId)) throw new Error('No such tab.');
+      useEditorStore.getState().switchTab(tabId);
+      return summarizeTab();
+    }
+    case '__mcp_load_project': {
+      if (!args.project || typeof args.project !== 'object') throw new Error('Project data is missing.');
+      useEditorStore.getState().loadProjectInTab(args.project as Project, String(args.filePath));
+      return summarizeTab();
+    }
+    case '__mcp_new_project': {
+      const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'Untitled';
+      const newProject = createDefaultProject(name);
+      const st = useEditorStore.getState();
+      const cur = st.activeTab();
+      const blank = cur.project.assets.length === 0 && cur.project.clips.length === 0 && !cur.filePath && !cur.dirty;
+      if (blank) {
+        const resetTab: WorkspaceTab = {
+          ...cur,
+          instanceId: uid(),
+          filePath: null,
+          dirty: false,
+          project: newProject,
+          past: [],
+          future: [],
+        };
+        useEditorStore.setState((s) => ({
+          tabs: s.tabs.map((tb) => (tb.id === cur.id ? resetTab : tb)),
+          activeTabId: cur.id,
+          selectedClipIds: [],
+          playhead: 0,
+          playing: false,
+        }));
+        return { ...summarizeTab(), project: newProject };
+      }
+      const tab: WorkspaceTab = {
+        id: uid(),
+        instanceId: uid(),
+        filePath: null,
+        dirty: false,
+        project: newProject,
+        past: [],
+        future: [],
+      };
+      useEditorStore.setState((s) => ({
+        tabs: [...s.tabs, tab],
+        activeTabId: tab.id,
+        selectedClipIds: [],
+        playhead: 0,
+        playing: false,
+      }));
+      return { ...summarizeTab(), project: newProject };
+    }
+    case '__mcp_active_place': {
+      const tab = useEditorStore.getState().activeTab();
+      return { instanceId: tab.instanceId, title: tab.project.name, path: tab.filePath };
+    }
+    case '__mark_project_saved': {
+      const filePath = String(args.filePath || '');
+      const tabId = typeof args.tab_id === 'string' ? args.tab_id : useEditorStore.getState().activeTabId;
+      if (!filePath) throw new Error('filePath is required.');
+      const name = filePath.split(/[\\/]/).pop()?.replace(/\.editroom\.json$|\.editroom$|\.json$/i, '') || 'Untitled';
+      useEditorStore.setState((s) => ({
+        tabs: s.tabs.map((tb) =>
+          tb.id === tabId
+            ? { ...tb, filePath, dirty: false, project: { ...tb.project, name } }
+            : tb
+        ),
+      }));
+      return { ok: true };
+    }
+    case '__project_summary': {
+      return summarizeTab();
     }
     case 'get_project': {
       return {
         name: project.name,
+        path: store.activeTab().filePath ?? null,
         width: project.width,
         height: project.height,
         fps: project.fps,
@@ -968,6 +1086,7 @@ export async function handleMcpCommandFromMain(
       return { time: t, dataUrl };
     }
     case 'add_clip': {
+      const before = snapshot();
       const asset = project.assets.find((a) => a.id === args.asset_id);
       if (!asset) throw new Error(`Asset ${args.asset_id} not found.`);
       const track = args.track ? ops.getTrackByName(project, String(args.track)) : undefined;
@@ -977,9 +1096,22 @@ export async function handleMcpCommandFromMain(
         sourceStart: typeof args.source_start === 'number' ? args.source_start : undefined,
         duration: typeof args.duration === 'number' ? args.duration : undefined,
       });
-      return { added: added.map((c) => ({ id: c.id, track: ops.getTrackLabel(useEditorStore.getState().activeProject(), c.trackID), start: c.start, end: c.start + c.duration })) };
+      const after = snapshot();
+      const payload: Record<string, any> = {
+        added: added.map((c) => ({
+          id: c.id,
+          track: ops.getTrackLabel(after, c.trackID),
+          start: c.start,
+          end: c.start + c.duration,
+        })),
+      };
+      if (asset.kind === 'video' && !asset.hasAudio) {
+        payload.note = `${asset.name} has no sound, so no audio clip was added.`;
+      }
+      return overwriteFields(before, added.map((c) => c.id), payload);
     }
     case 'add_title': {
+      const before = snapshot();
       const track = args.track ? ops.getTrackByName(project, String(args.track)) : undefined;
       const clip = store.addTitle(String(args.text || 'Title'), {
         start: typeof args.start === 'number' ? args.start : 0,
@@ -994,9 +1126,17 @@ export async function handleMcpCommandFromMain(
       if (typeof args.italic === 'boolean') initial.italic = args.italic;
       if (Object.keys(initial).length > 0) store.setTitleStyle(clip.id, initial);
       const fresh = useEditorStore.getState().activeProject().clips.find((c) => c.id === clip.id);
-      return { added: { id: clip.id, start: clip.start, end: clip.start + clip.duration, font: fresh?.kind === 'text' ? fresh.text.fontName : clip.text.fontName } };
+      return overwriteFields(before, [clip.id], {
+        added: {
+          id: clip.id,
+          start: clip.start,
+          end: clip.start + clip.duration,
+          font: fresh?.kind === 'text' ? fresh.text.fontName : clip.text.fontName,
+        },
+      });
     }
     case 'add_solid': {
+      const before = snapshot();
       const hex = String(args.color || '#000000').replace('#', '');
       const r = parseInt(hex.slice(0, 2) || '00', 16) / 255;
       const g = parseInt(hex.slice(2, 4) || '00', 16) / 255;
@@ -1007,21 +1147,29 @@ export async function handleMcpCommandFromMain(
         duration: typeof args.duration === 'number' ? args.duration : 3,
         trackID: track?.id,
       });
-      return { added: { id: clip.id, start: clip.start, end: clip.start + clip.duration } };
+      return overwriteFields(before, [clip.id], {
+        added: { id: clip.id, start: clip.start, end: clip.start + clip.duration },
+      });
     }
     case 'move_clip': {
+      const before = snapshot();
       const clip = project.clips.find((c) => c.id === args.clip_id);
       if (!clip) throw new Error('Clip not found.');
       const track = args.track ? ops.getTrackByName(project, String(args.track)) : undefined;
       // Move in place when `start` is omitted (prevents NaN poisoning the clip's start time).
       const targetStart = typeof args.start === 'number' && Number.isFinite(args.start) ? args.start : clip.start;
+      const kept = ops.unlockedIds(before, ops.linkedClipIds(before, [clip.id]));
       store.moveClips([clip.id], targetStart - clip.start, track ? { [clip.id]: track.id } : undefined);
-      return { ok: true };
+      return overwriteFields(before, kept, { ok: true });
     }
     case 'trim_clip': {
+      const before = snapshot();
+      const target = before.clips.find((c) => c.id === args.clip_id);
+      if (!target) throw new Error('Clip not found.');
+      const kept = ops.unlockedIds(before, ops.linkedClipIds(before, [args.clip_id]));
       if (typeof args.start === 'number') store.trimHead(args.clip_id, args.start);
       if (typeof args.end === 'number') store.trimTail(args.clip_id, args.end);
-      return { ok: true };
+      return overwriteFields(before, kept, { ok: true });
     }
     case 'split_clip': {
       const rightIds = store.splitAt(args.clip_id, Number(args.at));
@@ -1033,9 +1181,20 @@ export async function handleMcpCommandFromMain(
       return { ok: true };
     }
     case 'duplicate_clip': {
+      const before = snapshot();
+      if (!before.clips.some((c) => c.id === args.clip_id)) throw new Error('Clip not found.');
       store.setSelectedClipIds([args.clip_id]);
-      store.duplicateSelected();
-      return { ok: true };
+      const copies = store.duplicateSelected(typeof args.start === 'number' ? args.start : undefined);
+      const after = snapshot();
+      return overwriteFields(before, copies.map((c) => c.id), {
+        ok: true,
+        copies: copies.map((c) => ({
+          id: c.id,
+          track: ops.getTrackLabel(after, c.trackID),
+          start: c.start,
+          end: c.start + c.duration,
+        })),
+      });
     }
     case 'detach_audio': {
       store.detachAudio(args.clip_id);

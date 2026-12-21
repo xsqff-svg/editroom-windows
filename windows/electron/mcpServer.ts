@@ -53,7 +53,7 @@ export const MCP_INSTRUCTIONS =
   'Editroom is a video editor. Times are in seconds. Video tracks are V1, V2, ... (V1 is bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... ' +
   'A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. Placing, moving or trimming over another clip on the same track overwrites what is underneath. ' +
   'Start with get_project and list_media; list_fonts lists available title fonts (system + imported); analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_effects adds film grain and Photoshop-style blend modes; set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; remove_range takes a stretch of time out of the whole sequence; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
-  'Each edit creates one undo step and can be undone with history.';
+  'new_project, open_project and save_project (with a path) start, open and save projects, each in its own tab; the other tools always work on the tab in front, and are refused if the person has changed tabs since your last call. Each edit creates one undo step and can be undone with history.';
 
 export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
   def('get_project', 'Get project', 'The sequence (size, fps, length), tracks, markers, in/out, captions, and every clip.', {}, [], true),
@@ -91,14 +91,14 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     shows: str('Keyword to match against name or notes.'),
     said: str('Spoken phrase to match in transcripts.'),
   }, [], true),
-  def('add_clip', 'Add clip', 'Places a library item onto the timeline (video with sound brings a linked audio clip).', {
+  def('add_clip', 'Add clip', "Places a library item onto the timeline. A video with sound brings its audio, linked, on an audio track that's free there (a new one if none is). What's underneath on that track is overwritten; the result lists any clips that were.", {
     asset_id: str('A library item id.'),
     start: num('Timeline start in seconds (default: end of track).'),
     track: str('V1, V2... or A1, A2...'),
     source_start: num('Start offset in source file (default 0).'),
     duration: num('Duration in seconds.'),
   }, ['asset_id']),
-  def('add_title', 'Add title', 'Adds a text title clip.', {
+  def('add_title', 'Add title', "Adds a text title clip. What's underneath on that track is overwritten; the result lists any clips that were.", {
     text: str('Title words.'),
     start: num('Timeline start (default 0).'),
     duration: num('Duration in seconds (default 3).'),
@@ -106,18 +106,18 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     font: str('Font family name (system or imported; see list_fonts, default Segoe UI).'),
     italic: bool('Italic style (default false).'),
   }, ['text']),
-  def('add_solid', 'Add solid', 'Adds a solid color clip.', {
+  def('add_solid', 'Add solid', "Adds a solid color clip. What's underneath on that track is overwritten; the result lists any clips that were.", {
     color: str('Hex color like #000000.'),
     start: num('Timeline start (default 0).'),
     duration: num('Duration in seconds (default 3).'),
     track: str('Target video track.'),
   }),
-  def('move_clip', 'Move clip', 'Moves a clip (and its linked partner) in time and/or to another track of the same kind.', {
+  def('move_clip', 'Move clip', "Moves a clip (and its linked partner) in time and/or to another track of the same kind. What's underneath on that track is overwritten; the result lists any clips that were.", {
     clip_id: str('Clip id.'),
     start: num('New start in seconds.'),
     track: str('Optional target track (V1, A1...).'),
   }, ['clip_id', 'start']),
-  def('trim_clip', 'Trim clip', 'Moves a clip start and/or end edge on the timeline.', {
+  def('trim_clip', 'Trim clip', "Moves a clip start and/or end edge on the timeline. An edge pulled out over another clip overwrites it; the result lists any clips that were.", {
     clip_id: str('Clip id.'),
     start: num('New start edge in seconds.'),
     end: num('New end edge in seconds.'),
@@ -135,7 +135,7 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     end: num('Where it ends, in seconds (> start + 1 frame).'),
     tracks: { type: 'array', items: { type: 'string' }, description: 'Only these tracks (V1, A1...). Default: every unlocked track.' },
   }, ['start', 'end']),
-  def('duplicate_clip', 'Duplicate clip', 'Duplicates a clip (and linked partner).', {
+  def('duplicate_clip', 'Duplicate clip', "Duplicates a clip (and linked partner). What's underneath on that track is overwritten; the result lists any clips that were.", {
     clip_id: str('Clip id.'),
     start: num('Optional target start time.'),
   }, ['clip_id']),
@@ -296,7 +296,16 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
   def('history', 'Undo / Redo', 'Undoes or redoes the last edit.', {
     action: { type: 'string', enum: ['undo', 'redo'] },
   }, ['action']),
-  def('save_project', 'Save project', 'Saves the active project if it already has a file path.', {}),
+  def('new_project', 'New project', "Starts an empty project, in a tab of its own (or the tab in front, if that's empty). What was open stays open in its tab. Every tool then works on the new one. Give a path to save it there straight away.", {
+    path: str('Where to save it, like C:\\Videos\\My Film.editroom.json. The folder has to exist, and there can\'t be a file there already. Without one it\'s Untitled until it\'s saved.'),
+  }),
+  def('open_project', 'Open project', "Opens an Editroom project file (.editroom.json) in a tab, or brings its tab to the front if it's open already, and answers once it's ready to edit. What was open stays open in its tab. Every tool then works on this one. Says which of its media can't be found.", {
+    path: str("The project file's path."),
+  }, ['path']),
+  def('save_project', 'Save project', "Saves the project to its file. With a path, saves it there and carries on in that file, as Save As does; a project that's never been saved needs one.", {
+    path: str('Where to save it, like C:\\Videos\\My Film.editroom.json (default: the file it\'s in). The folder has to exist.'),
+    overwrite: bool('Replace another project already at that path. Only if the person asked for it (default false).'),
+  }),
   def('export', 'Export video', 'Exports the current timeline to an MP4 file via FFmpeg.', {
     output_path: str('Target .mp4 file path.'),
     width: { type: 'integer', description: 'Output width (optional).' },
@@ -309,7 +318,8 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
 export type MCPToolExecutor = (
   name: string,
   args: Record<string, any>,
-  clientName: string
+  clientName: string,
+  clientKey?: string
 ) => Promise<MCPContentBlock[]>;
 
 export function handleHandshakeMessage(req: Record<string, any>): Record<string, any> | null {
@@ -346,9 +356,31 @@ export function handleHandshakeMessage(req: Record<string, any>): Record<string,
   }
 }
 
+interface MCPPlace {
+  instanceId: string;
+  title: string;
+  path: string | null;
+}
+
+/** Tools that choose/confirm the project an agent works in, and read-only tools safe in any tab. */
+const PLACE_SETTLES = new Set(['get_project', 'new_project', 'open_project']);
+const PLACE_OPENS = new Set(['new_project', 'open_project']);
+const PLACE_ANYWHERE = new Set([...PLACE_SETTLES, 'list_looks']);
+
+function placeRefusal(prev: MCPPlace, front: MCPPlace, tool: string): string {
+  const back = prev.path
+    ? `open_project with ${prev.path} goes back to “${prev.title}”`
+    : `to go back to “${prev.title}”, which isn't saved, the person has to pick its tab`;
+  return (
+    `“${front.title}” is in front in Editroom now, not “${prev.title}”, the project you were working in, so ${tool} wasn't run and nothing changed. ` +
+    `Ask the person before switching projects, since they may be using this one. Then: ${back}, or get_project to work on “${front.title}” instead.`
+  );
+}
+
 export class EditroomMCPServer {
   private server: http.Server | null = null;
   private clients = new Map<string, MCPClientInfo>();
+  private places = new Map<string, MCPPlace>();
   private queue: Promise<void> = Promise.resolve();
   private listeningPort: number | null = null;
 
@@ -435,6 +467,12 @@ export class EditroomMCPServer {
     }
 
     if (req.method === 'DELETE') {
+      const sid = req.headers['mcp-session-id'] as string | undefined;
+      if (sid) {
+        this.clients.delete(sid);
+        this.places.delete(sid);
+        this.notify();
+      }
       res.writeHead(200);
       res.end();
       return;
@@ -490,11 +528,45 @@ export class EditroomMCPServer {
     const toolName = String(params.name ?? '');
     const args = (params.arguments ?? {}) as Record<string, any>;
     const clientName = (sessionId && this.clients.get(sessionId)?.name) || 'AI Agent';
+    const clientKey = sessionId || clientName;
+
+    const readPlace = async (): Promise<MCPPlace | null> => {
+      try {
+        const cs = await this.executor('__mcp_active_place', {}, clientName, clientKey);
+        const txt = cs?.find((c) => c.type === 'text')?.text;
+        if (!txt) return null;
+        const j = JSON.parse(txt);
+        if (j && typeof j.instanceId === 'string') {
+          return { instanceId: j.instanceId, title: String(j.title ?? 'Untitled'), path: j.path ?? null };
+        }
+      } catch {
+        // Executors without place support (e.g. unit-test mocks) simply skip tab tracking.
+      }
+      return null;
+    };
 
     const run = async (): Promise<Record<string, any>> => {
       try {
-        const content = await this.executor(toolName, args, clientName);
-        return { jsonrpc: '2.0', id, result: { content, isError: false } };
+        const front = await readPlace();
+        const prev = this.places.get(clientKey) ?? null;
+        const moved = Boolean(prev && front && prev.instanceId !== front.instanceId);
+        if (prev && moved && front && !PLACE_ANYWHERE.has(toolName)) {
+          throw new Error(placeRefusal(prev, front, toolName));
+        }
+        const content = await this.executor(toolName, args, clientName, clientKey);
+        if (front && (!prev || !moved || PLACE_SETTLES.has(toolName))) {
+          let now = front;
+          if (PLACE_OPENS.has(toolName) || toolName === 'save_project') now = (await readPlace()) ?? front;
+          this.places.set(clientKey, now);
+        }
+        const out = [...content];
+        if (prev && moved && front && toolName === 'get_project') {
+          out.push({
+            type: 'text',
+            text: `Note: this isn't the project you were working in (“${prev.title}”). “${front.title}” is in front now. Unless the person has said to work on this one, check with them before changing it.`,
+          });
+        }
+        return { jsonrpc: '2.0', id, result: { content: out, isError: false } };
       } catch (err: any) {
         return {
           jsonrpc: '2.0',

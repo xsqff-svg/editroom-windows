@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **47**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **49**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-20 新增时间线胶片条缩略图（沿片段平铺静帧）+ 同步原版 1.3.7–1.3.12 全部功能后的重新打包版）：685b494bf1e446a4a577ca595a926c87feda1ab3d977e9fe27007e8521ef92aa
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-21 同步原版 main 项目操作/标签切换保护/覆盖报告/音频轨避让 + 1.3.7–1.3.12 全部功能与时间线胶片条缩略图后的重新打包版）：2df7cc4dcdb7ce553e679451fd82457433635de3a6c87f8010f9509e1be82d53
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -150,6 +150,15 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
 - 后端导入视频时自动生成横向精灵图（`filmstripDataUrl` + `filmstripFrames`）：60 秒内素材用一次 ffmpeg `fps + tile` 解码抽取（16.8 秒 1080p 约 1 秒），更长素材用 4 并发精确 seek 拼接；不会因为只取关键帧而出现重复旧画面。导入时间比原来多约 1 秒左右。
 - 旧工程里没有胶片条的素材会退回复用已有封面缩略图平铺，不会变黑或报错。
 
+### 4.3 AI 项目管理、标签切换保护与覆盖提示（同步原版 main 2026-12-21）
+
+- **MCP 项目操作**：新增 `new_project {path?}`（新建项目，可同时指定保存路径）与 `open_project {path}`（打开 `.editroom.json` 工程；若已打开则切到原标签页并返回 `was_open:true`，缺失素材在 `missing_media` 列出）；`save_project` 支持 `{path?, overwrite?}` 另存/覆盖，未保存过且不给路径会报错。`get_project` 返回 `path`；MCP 工具总数 47 → **49**。
+- **标签页保护**：每个项目独立标签页；空标签页会被 `new_project` 复用，其余项目保持打开。AI 的编辑归属到具体项目实例：若用户切换到别的标签页，后续编辑工具会被拒绝并提示两个项目名称与回到原项目的方法；`get_project` 会附带切换提示，确认后 AI 才跟随新标签页继续；只读 `list_looks` 不受限。
+- **覆盖片段报告**：`add_clip`、`add_title`、`add_solid`、`move_clip`、`trim_clip`、`duplicate_clip` 结果新增 `overwrote`（片段名、轨道、被裁剪/分割/移除与前后时间范围）和 `note`；`duplicate_clip` 支持 `start` 指定副本位置。
+- **声音轨避让**：带声音的视频添加时优先放到该时段空闲的音轨；若所有音轨都忙则自动新建音轨，不再覆盖已有音频；视频本身无声音时返回 `note` 说明未添加音频 clip。
+- **不适用提交**：`f4c78d0`（macOS AVAssetReader 导出兜底）与 `16773e9`（Swift SelfTest 重构）属于 macOS 私有实现/测试，不移植。
+- **打包修复**：electron-builder 26.18.0 在 Windows 上运行刚生成的卸载器后，杀毒实时扫描可能短暂锁住 `__uninstaller.exe` 导致最终 `makensis` 报 `failed opening file`；已在 `package:win` 前置 `scripts/patch-electron-builder-nsis.mjs` 等待卸载器文件可读写（最多 30 秒）再继续。
+
 ### 5. 音频效果
 
 选中音频 clip（或带音轨的视频 clip 的音频部分）：
@@ -192,7 +201,7 @@ node scripts/mcp_call.mjs separate_vocals '{"asset_id":"<asset_id>"}'
 | **调色与 LUT** | 8 款内置 Look、`.cube` 3D LUT 导入、5 项基础滑块、3 路色轮 | ✅ | ✅ | 统一烘焙为 `32³` 3D LUT，WebGL2 预览与 FFmpeg 导出像素对齐 |
 | **音频与导出** | 立体声 VU 电平表、波形图、多画幅(`16:9`/`9:16`/`1:1`/`4:5`)、`-14/-16/-23 LUFS` | ✅ | ✅ | 自动探测 `NVENC` / `AMF` / `QSV` 硬件加速或 `libx264` |
 | **节拍与字幕** | Spectral-flux 节拍/BPM 网格吸附、Whisper 本地转字幕 + `.srt/.vtt` | ✅ | ✅ | 字幕支持字体/字间距/对齐/阴影；支持 `faster-whisper`/`openai-whisper` 或 `whisper-cli.exe` |
-| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **47** 个工具（含画面打标、EQ、响度均衡、人声分离、字体/标题样式、`set_effects`、`remove_range`），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
+| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **49** 个工具（含画面打标、EQ、响度均衡、人声分离、字体/标题样式、`set_effects`、`remove_range`），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
 | **多语言 UI** | 简体中文 / English 实时切换 | ❌（仅英文） | ✅ | 默认简体中文，针对 Windows 交互优化 |
 | **打包分发** | Windows 安装向导与便携目录构建 | DMG (Mac) | ✅ | NSIS 安装包 (`electron-builder`) |
 | **Roadmap** | 本地 Apple Intelligence Magic 浮窗、FCPXML 导出、遮罩/绿幕抠像、关键帧推拉镜头 | ✅ | ⏳ 规划中 | 人声分离已在 AINeil 增强分支落地（Demucs）；其余逐步补齐 |
@@ -364,5 +373,5 @@ Editroom-Windows/
 | `even_audio_levels` | 逐音频 clip 测 EBU R128 LUFS 并补 gain 到目标值 | `even_audio_levels {"target_lufs":-16}` |
 | `separate_vocals` | Demucs (`htdemucs`) 人声/伴奏分离，产物自动入库 | `separate_vocals {"asset_id":"…"}` |
 
-完整 47 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
+完整 49 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
 

@@ -1,13 +1,13 @@
 # Magic（Windows 版）：Hermes 驱动 Editroom 时间线
 
 Mac 原版的 "Magic" 是应用内输入一句话 → 由 Claude / ChatGPT / Apple 本地模型剪时间线。
-Windows 版没有这个 UI 入口；等价能力 = **Hermes 作为大脑 + Editroom 内置的 47 个 MCP 工具作为手脚**。
+Windows 版没有这个 UI 入口；等价能力 = **Hermes 作为大脑 + Editroom 内置的 49 个 MCP 工具作为手脚**。
 
 ## 接线（一次性，已完成）
 
 - Editroom 启动时在 `http://127.0.0.1:47920/mcp` 开 MCP 服务器（HTTP JSON-RPC，127.0.0.1-only，无鉴权）。
-- Hermes 侧已注册纯 MCP 服务器 `editroom` → **47 个工具**以 `mcp__editroom__*` 名字出现在延迟工具目录里（`tool_search` / `tool_describe` / `tool_call` 使用）。
-- 新增工具：`tag_media`（画面内容打标）、`set_eq`（3 段 EQ）、`even_audio_levels`（EBU R128 音量均衡）、`separate_vocals`（Demucs 人声/伴奏分离）、`list_fonts`、`set_effects`（胶片颗粒 Grain + 18 种 Blend 混合模式）、`remove_range`（删除时间区间并闭合空隙）；`reverse_clip` 支持 `clip_ids` 多选与 `as_group` 整组倒放；`set_title_style` 新增 `tracking` / `shadow_angle`；`set_track` 新增 `name`。
+- Hermes 侧已注册纯 MCP 服务器 `editroom` → **49 个工具**以 `mcp__editroom__*` 名字出现在延迟工具目录里（`tool_search` / `tool_describe` / `tool_call` 使用）。
+- 新增工具：`tag_media`（画面内容打标）、`set_eq`（3 段 EQ）、`even_audio_levels`（EBU R128 音量均衡）、`separate_vocals`（Demucs 人声/伴奏分离）、`list_fonts`、`set_effects`（胶片颗粒 Grain + 18 种 Blend 混合模式）、`remove_range`（删除时间区间并闭合空隙）；`reverse_clip` 支持 `clip_ids` 多选与 `as_group` 整组倒放；`set_title_style` 新增 `tracking` / `shadow_angle`；`set_track` 新增 `name`；2026-12-21 新增 `new_project` / `open_project`，`save_project` 支持 `path` / `overwrite`。
 - 前提：**Editroom 桌面程序必须开着**（MCP 服务器进程内嵌在 Electron 主进程）。
 - 自检：`node D:\ai-projects\editroom-windows\scripts\mcp_smoke.mjs` → 打印 server / tools: 40 / smoke OK。
 
@@ -64,3 +64,11 @@ Hermes 经 MCP 调用链：
 - **按节复制粘贴 / 悬停移除**：Inspector 效果区块标题悬停出现 复制 / 粘贴 / 垃圾桶；粘贴把最近复制的那个区块设置应用到所有选中兼容 clip。
 - **其他**：标题 `tracking` / `shadow_angle`、轨道重命名、字幕字体/字间距/对齐/阴影、EQ 5 预设 + 80Hz 低切、缺文件同路径重导入就地刷新、暂停拖动帧级阈值 1ms、标签拖拽排序。
 - 验证：typecheck 通过；vitest 24 → 25 passed（新增 remove_range / 整组倒放 / grain / blend overlay / 标题与字幕导出测试）；安装版实测预览 overlay 像素 183/255、颗粒标准差 15.3、播放/暂停预览正常；MCP 工具 47 个。
+
+
+## 项目管理与标签页保护（同步原版 main 2026-12-21）
+
+- `new_project {path?}`：新建空项目（独立标签页；若当前标签页为空则复用），带 `path` 会立刻写成 `.editroom.json` 并切入该文件；`open_project {path}`：打开/聚焦工程文件，返回 `name,path,clips,media,sequence`，已打开时带 `was_open:true`，缺失素材列在 `missing_media`；`save_project {path?, overwrite?}`：保存当前工程或另存为，目标已存在需 `overwrite:true`，不能覆盖另一个标签页正在打开的文件；`get_project` 带 `path`。
+- 归属：AI 第一次调用任意工具/`get_project` 后记录它正在操作的项目实例；若用户切换了标签页，编辑类工具会被拒绝并说明当前/原项目与回到原项目的方法，`list_looks` 只读放行；`get_project` 可在给用户提示后重新归属。`new_project` / `open_project` 会把归属切到新项目。多客户端按 MCP `mcp-session-id` / 客户端名分别记录。
+- 覆盖报告：`add_clip / add_title / add_solid / move_clip / trim_clip / duplicate_clip` 结果返回 `overwrote:[{id,name,kind,track,change,was,now?}]` 与 `note`；`duplicate_clip` 支持 `start`。`add_clip` 的带声音视频在所有音轨忙时新建音轨（如 A3），无声音视频返回 `note`。
+- 验证：MCP 工具 49；安装版实测 `new_project` 带/不带路径、`save_project` 另存/覆盖/拒绝占用、`open_project` 复用/缺失素材/非法文件、音轨 A1/A2 占用时视频声音自动进 A3、静音视频提示、覆盖报告、真实界面切标签后 `add_title` 被拒绝、`get_project` 提示后可继续编辑。单元/集成测试 12 文件 / 31 测试通过。
