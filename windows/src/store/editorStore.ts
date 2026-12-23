@@ -72,6 +72,7 @@ export interface EditorState {
   playing: boolean;
   playbackRate: number;
   loop: boolean;
+  showScopes: boolean;
   activeTool: ActiveTool;
   snapping: boolean;
   beatSnap: boolean;
@@ -110,6 +111,7 @@ export interface EditorState {
   setPlaying: (playing: boolean) => void;
   setPlaybackRate: (rate: number) => void;
   toggleLoop: () => void;
+  toggleScopes: () => void;
   setActiveTool: (tool: ActiveTool) => void;
   toggleSnapping: () => void;
   toggleBeatSnap: () => void;
@@ -213,6 +215,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   playing: false,
   playbackRate: 1,
   loop: false,
+  showScopes: false,
   activeTool: 'select',
   snapping: true,
   beatSnap: true,
@@ -367,6 +370,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPlaying: (playing) => set({ playing, playbackRate: playing ? get().playbackRate || 1 : 1 }),
   setPlaybackRate: (rate) => set({ playbackRate: rate }),
   toggleLoop: () => set((s) => ({ loop: !s.loop })),
+  toggleScopes: () => set((s) => ({ showScopes: !s.showScopes })),
   setActiveTool: (activeTool) => set({ activeTool }),
   toggleSnapping: () => set((s) => ({ snapping: !s.snapping })),
   toggleBeatSnap: () => set((s) => ({ beatSnap: !s.beatSnap })),

@@ -10,6 +10,8 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { WebGLCompositor } from '../engine/WebGLCompositor';
+import { VideoScopesPanel } from './VideoScopesPanel';
+import { ScopeTraces, readScopes } from '../shared/videoScopes';
 import { useEditorStore } from '../store/editorStore';
 import { projectDuration } from '../shared/timelineOps';
 import { formatTimecode, parseTimecode } from '../shared/shortcuts';
@@ -18,6 +20,24 @@ import { loadAllCustomFonts } from '../shared/fonts';
 
 export const compositorSingleton = new WebGLCompositor();
 
+const ScopesIcon: React.FC = () => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.2"
+    strokeLinecap="round"
+  >
+    <path d="M1.5 13.5h13" />
+    <circle cx="3" cy="9.2" r="0.7" fill="currentColor" stroke="none" />
+    <circle cx="6.4" cy="5" r="0.7" fill="currentColor" stroke="none" />
+    <circle cx="9.6" cy="8" r="0.7" fill="currentColor" stroke="none" />
+    <circle cx="13" cy="3.6" r="0.7" fill="currentColor" stroke="none" />
+  </svg>
+);
+
 export const PreviewView: React.FC = () => {
   const { t } = useI18n();
   const project = useEditorStore((s) => s.activeProject());
@@ -25,17 +45,22 @@ export const PreviewView: React.FC = () => {
   const playing = useEditorStore((s) => s.playing);
   const playbackRate = useEditorStore((s) => s.playbackRate);
   const loop = useEditorStore((s) => s.loop);
+  const showScopes = useEditorStore((s) => s.showScopes);
   const timeStyle = useEditorStore((s) => s.timeStyle);
   const meters = useEditorStore((s) => s.meters);
 
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
   const setPlaying = useEditorStore((s) => s.setPlaying);
   const toggleLoop = useEditorStore((s) => s.toggleLoop);
+  const toggleScopes = useEditorStore((s) => s.toggleScopes);
   const setMeters = useEditorStore((s) => s.setMeters);
 
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const scopeSampleRef = useRef<HTMLCanvasElement | null>(null);
+  const lastScopeAtRef = useRef(0);
+  const [scopeTraces, setScopeTraces] = useState<ScopeTraces | null>(null);
 
   const [editingTc, setEditingTc] = useState(false);
   const [tcDraft, setTcDraft] = useState('');
@@ -46,6 +71,13 @@ export const PreviewView: React.FC = () => {
       compositorSingleton.init(glCanvasRef.current);
     }
   }, []);
+
+  useEffect(() => {
+    if (!showScopes) {
+      setScopeTraces(null);
+      lastScopeAtRef.current = 0;
+    }
+  }, [showScopes]);
 
   // Load imported custom fonts into the document once so 2D-canvas title rendering can use them.
   useEffect(() => {
@@ -135,6 +167,33 @@ export const PreviewView: React.FC = () => {
         overlayCanvasRef.current
       );
 
+      if (state.showScopes) {
+        const nowMs = performance.now();
+        if (nowMs - lastScopeAtRef.current >= 1000 / 15) {
+          lastScopeAtRef.current = nowMs;
+          const source = glCanvasRef.current;
+          if (source) {
+            let sample = scopeSampleRef.current;
+            if (!sample) {
+              sample = document.createElement('canvas');
+              sample.width = 256;
+              sample.height = 144;
+              scopeSampleRef.current = sample;
+            }
+            const sctx = sample.getContext('2d', { willReadFrequently: true });
+            if (sctx) {
+              try {
+                sctx.drawImage(source, 0, 0, 256, 144);
+                const image = sctx.getImageData(0, 0, 256, 144);
+                setScopeTraces(readScopes(image.data, 256, 144));
+              } catch {
+                // Canvas is not readable yet; try again on the next sample tick.
+              }
+            }
+          }
+        }
+      }
+
       if (state.playing) {
         const m = compositorSingleton.sampleMeters();
         setMeters(m.left, m.right);
@@ -168,10 +227,12 @@ export const PreviewView: React.FC = () => {
         flexDirection: 'column',
       }}
     >
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 16, padding: '0 16px', background: '#050505' }}>
       <div
         ref={stageRef}
         style={{
           flex: 1,
+          minWidth: 0,
           minHeight: 0,
           display: 'flex',
           alignItems: 'center',
@@ -243,6 +304,8 @@ export const PreviewView: React.FC = () => {
             </div>
           ))}
         </div>
+      </div>
+      {showScopes && <VideoScopesPanel traces={scopeTraces} />}
       </div>
 
       {/* Transport Bar */}
@@ -362,6 +425,13 @@ export const PreviewView: React.FC = () => {
           <span style={{ fontSize: 11, color: 'var(--er-text-faint)' }}>
             {project.width}×{project.height} · {project.fps}fps
           </span>
+          <button
+            onClick={toggleScopes}
+            title={t('prev.scopes')}
+            style={{ padding: 4, color: showScopes ? 'var(--er-accent)' : 'var(--er-text-dim)' }}
+          >
+            <ScopesIcon />
+          </button>
           <button
             onClick={toggleLoop}
             title={t('prev.loop')}

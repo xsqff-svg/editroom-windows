@@ -56,7 +56,14 @@ const zhCN = {
   'prev.nextFrame': '下一帧 (→)',
   'prev.goEnd': '跳到结尾 (End)',
   'prev.loop': '循环播放',
+  'prev.scopes': '视频示波器',
   'prev.fullscreen': '全屏预览',
+  'scopes.waveform': '波形图',
+  'scopes.waveformHelp': '画面亮度分布，从黑（0）到白（100）',
+  'scopes.parade': 'RGB 分量图',
+  'scopes.paradeHelp': '红、绿、蓝三通道沿画面横向分布；通道不齐表示偏色',
+  'scopes.vectorscope': '矢量示波器',
+  'scopes.vectorscopeHelp': '方向表示色相，距中心距离表示饱和度；肤色沿对角线分布',
 
   // InspectorView
   'ins.sequence': '序列设置',
@@ -363,7 +370,14 @@ const en: Record<I18nKey, string> = {
   'prev.nextFrame': 'Next Frame (Right)',
   'prev.goEnd': 'Go to End (End)',
   'prev.loop': 'Loop Playback',
+  'prev.scopes': 'Video Scopes',
   'prev.fullscreen': 'Fullscreen Preview',
+  'scopes.waveform': 'Waveform',
+  'scopes.waveformHelp': 'Brightness across the picture, from black (0) to white (100)',
+  'scopes.parade': 'RGB Parade',
+  'scopes.paradeHelp': 'Red, green and blue across the picture. Uneven channels show a colour cast',
+  'scopes.vectorscope': 'Vectorscope',
+  'scopes.vectorscopeHelp': 'Hue by direction, saturation by distance from the middle. Skin tones fall along the diagonal line',
 
   // InspectorView
   'ins.sequence': 'Sequence',

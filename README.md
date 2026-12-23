@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **49**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **49**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-21 同步原版 main 项目操作/标签切换保护/覆盖报告/音频轨避让 + 1.3.7–1.3.12 全部功能与时间线胶片条缩略图后的重新打包版）：2df7cc4dcdb7ce553e679451fd82457433635de3a6c87f8010f9509e1be82d53
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-23 同步原版 v1.4–v1.5.1 的视频示波器与播放声音容错 + 1.3.7–1.3.12 / main 12-21 全部功能后的重新打包版）：1f91bbcb3e1c532d628ad45f17eb747057b2914eab4268fecc34ce33aff07d97
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -158,6 +158,14 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
 - **声音轨避让**：带声音的视频添加时优先放到该时段空闲的音轨；若所有音轨都忙则自动新建音轨，不再覆盖已有音频；视频本身无声音时返回 `note` 说明未添加音频 clip。
 - **不适用提交**：`f4c78d0`（macOS AVAssetReader 导出兜底）与 `16773e9`（Swift SelfTest 重构）属于 macOS 私有实现/测试，不移植。
 - **打包修复**：electron-builder 26.18.0 在 Windows 上运行刚生成的卸载器后，杀毒实时扫描可能短暂锁住 `__uninstaller.exe` 导致最终 `makensis` 报 `failed opening file`；已在 `package:win` 前置 `scripts/patch-electron-builder-nsis.mjs` 等待卸载器文件可读写（最多 30 秒）再继续。
+
+### 4.4 视频示波器与播放声音容错（同步原版 v1.4–v1.5.1）
+
+- **视频示波器**：预览器传输栏「循环」旁新增示波器按钮（默认关闭）。开启后预览画面右侧显示 240px 竖列面板：**波形图 / RGB 分量图 / 矢量示波器**三项，配合查看亮度分布、三通道色偏与色相/饱和度。示波器读取的是完成调色/混合/字幕后的合成画面，以约 15 帧/秒采样 256×144 像素，不开启时不采样、不绘制；关闭即从界面移除。
+- **显示细节**：SDR 使用 Rec.709 亮度权重（HDR 权重也按原版 67/15 保留在纯函数内，但 Windows 预览/导出为 SDR）；分量图对红/绿/蓝三列使用对应染色；矢量示波器带圆形刻度、十字线、肤色参考线与 R/M/B/C/G/Y 75% 目标点；迹线亮度随命中次数增强。
+- **播放声音容错（v1.5）**：预览音频元素加载/解码出错时不再当作音轨结束，按 50ms（首次）→ 250ms → 500ms → 1s → 2s → 最长 4s 的退避重试并记录日志；已播放到结尾的音频在循环/继续播放时显式重置 `currentTime`；被代理文件替换掉的旧媒体元素会断开旧 WebAudio 节点并重建连接，声音与电平表不再静默；倒放音频缓存槽同样支持错误重试。
+- **平台差异**：原版 v1.5.1 的暂停/跳转崩溃来自 AVFoundation 双 AVPlayerItem 交接，Windows 使用 HTMLMediaElement，不存在该崩溃路径；本版以音频错误重试、结束重置与音源重连提供等价的「播放中不丢声音」保障。原版 v1.4 的 Intel Mac HDR half-float 解码与版本/更新 feed 提交不适用；演示中预览与导出仍为 SDR。
+- 验证：`vitest` 新增 `tests/videoScopes.test.ts`（权重、定位、三迹线像素、重试退避）；CDP 真点示波器按钮，彩条测试片下三个 canvas 均有非零迹线、切到黑场后迹线随之变化、再次点击关闭后面板移除；预览音频播放时电平表非零，强制制造加载错误后 52ms 内重新加载并恢复播放与电平表。
 
 ### 5. 音频效果
 

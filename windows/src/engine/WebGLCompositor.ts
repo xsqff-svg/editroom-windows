@@ -1,6 +1,7 @@
 import { Clip, ColorGrade, MediaAsset, Project, blendIsActive, clipFadeGain, dbToLinear, eqBands, grainIsActive } from '../shared/types';
 import { CubeLUT, GRADE_CUBE_DIMENSION, bakeGradeCube, parseCubeLUT } from '../shared/colorMath';
 import { clipPlaybackSourceTime, clipSourceTime } from '../shared/speedRamp';
+import { audioRetryDelay } from '../shared/playbackResilience';
 
 const CUT_TOLERANCE = 1e-4;
 
@@ -209,6 +210,16 @@ export function mediaUrlForAsset(asset: MediaAsset): string {
   return `editroom-media://local/?path=${encodeURIComponent(filePath)}`;
 }
 
+interface RevAudioSlot {
+  el: HTMLAudioElement;
+  url: string;
+  ready: boolean;
+  loading: boolean;
+  failed?: boolean;
+  failures?: number;
+  retryAt?: number;
+}
+
 interface MediaSlot {
   assetId: string;
   kind: 'video' | 'audio' | 'image';
@@ -216,6 +227,10 @@ interface MediaSlot {
   ready: boolean;
   tex: WebGLTexture | null;
   url: string;
+  /** Audio retry state after a preview media-element error. */
+  failed?: boolean;
+  failures?: number;
+  retryAt?: number;
 }
 
 export class WebGLCompositor {
@@ -245,7 +260,7 @@ export class WebGLCompositor {
       filters?: { low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode; rumble: BiquadFilterNode };
     }
   >();
-  private revAudioSlots = new Map<string, { el: HTMLAudioElement; url: string; ready: boolean; loading: boolean }>();
+  private revAudioSlots = new Map<string, RevAudioSlot>();
   private meterBufL = new Float32Array(256);
   private meterBufR = new Float32Array(256);
   /** Called when a media element fails to load/decode in the preview (e.g. bitstream Chromium rejects). */
@@ -380,6 +395,7 @@ export class WebGLCompositor {
       const asset = assets.find((a) => a.id === id);
       const expectedUrl = asset ? mediaUrlForAsset(asset) : '';
       if (!validIds.has(id) || slot.url !== expectedUrl) {
+        if (slot.kind === 'audio') this.disconnectAudioSource(id);
         if (slot.el instanceof HTMLMediaElement) {
           slot.el.onerror = null;
           slot.el.pause();
@@ -387,6 +403,15 @@ export class WebGLCompositor {
         }
         if (slot.tex && this.gl) this.gl.deleteTexture(slot.tex);
         this.slots.delete(id);
+      }
+    }
+
+    for (const [assetId, rev] of this.revAudioSlots) {
+      if (!validIds.has(assetId)) {
+        this.disconnectAudioSource(`${assetId}#rev`);
+        rev.el.pause();
+        rev.el.src = '';
+        this.revAudioSlots.delete(assetId);
       }
     }
 
@@ -413,11 +438,26 @@ export class WebGLCompositor {
         const slot: MediaSlot = { assetId: a.id, kind: a.kind, el, ready: false, tex: null, url };
         el.onloadeddata = () => {
           slot.ready = true;
+          slot.failed = false;
+          slot.failures = 0;
+          slot.retryAt = undefined;
         };
         el.onerror = () => {
+          slot.ready = false;
+          if (a.kind === 'audio') {
+            // A reader that fails partway is replaced and logged instead of being treated as
+            // the end of the track's sound (mirrors upstream AudioStream retryLater).
+            const before = slot.failures ?? 0;
+            slot.failures = before + 1;
+            slot.failed = true;
+            const delay = audioRetryDelay(before);
+            slot.retryAt = performance.now() + delay;
+            console.warn(`[editroom] audio playback failed for ${a.name}; retrying in ${Math.round(delay)}ms`);
+            this.onSlotError?.(a);
+            return;
+          }
           // Some codecs/streams that ffmpeg handles fine cannot be decoded by Chromium's video
           // element (e.g. certain H.264 bitstreams). Ask the host to build a transcoded proxy.
-          slot.ready = false;
           this.onSlotError?.(a);
         };
         el.src = url;
@@ -435,7 +475,7 @@ export class WebGLCompositor {
     const el = document.createElement('audio') as HTMLAudioElement;
     el.preload = 'auto';
     el.crossOrigin = 'anonymous';
-    const slot = { el, url: '', ready: false, loading: true };
+    const slot: RevAudioSlot = { el, url: '', ready: false, loading: true };
     this.revAudioSlots.set(assetId, slot);
     void api.ensureReversedAudio(asset.playablePath ?? asset.path).then((revPath: string | null) => {
       if (!revPath) {
@@ -450,10 +490,19 @@ export class WebGLCompositor {
       el.onloadeddata = () => {
         slot.ready = true;
         slot.loading = false;
+        slot.failed = false;
+        slot.failures = 0;
+        slot.retryAt = undefined;
       };
       el.onerror = () => {
         slot.ready = false;
         slot.loading = false;
+        const before = slot.failures ?? 0;
+        slot.failures = before + 1;
+        slot.failed = true;
+        const delay = audioRetryDelay(before);
+        slot.retryAt = performance.now() + delay;
+        console.warn(`[editroom] reversed audio playback failed; retrying in ${Math.round(delay)}ms`);
       };
       el.src = url;
       el.load();
@@ -461,6 +510,23 @@ export class WebGLCompositor {
       slot.loading = false;
     });
     return slot;
+  }
+
+  /** Drop the old WebAudio binding when a preview element is replaced (e.g. proxy fallback). */
+  private disconnectAudioSource(key: string): void {
+    const es = this.audioSources.get(key);
+    if (!es) return;
+    try {
+      es.source.disconnect();
+    } catch {
+      // already disconnected
+    }
+    try {
+      es.gain.disconnect();
+    } catch {
+      // already disconnected
+    }
+    this.audioSources.delete(key);
   }
 
   private connectAudioSource(key: string, el: HTMLMediaElement): void {
@@ -646,6 +712,21 @@ export class WebGLCompositor {
         activeAudioClipAssets.add(clip.assetID);
         const slot = this.slots.get(clip.assetID);
         if (slot && slot.el instanceof HTMLMediaElement) {
+          if (slot.failed) {
+            if (playing && slot.retryAt !== undefined && performance.now() >= slot.retryAt) {
+              slot.failed = false;
+              slot.retryAt = undefined;
+              slot.ready = false;
+              try {
+                slot.el.src = slot.url;
+                slot.el.load();
+              } catch {
+                // The error handler schedules the next attempt.
+              }
+            }
+            if (!slot.el.paused) slot.el.pause();
+            continue;
+          }
           const audAsset = project.assets.find((a) => a.id === clip.assetID);
           const targetSrc = clipPlaybackSourceTime(clip, playhead, audAsset?.duration);
           const linearGain = Math.min(1.5, dbToLinear(clip.gainDB + tr.gainDB) * clipFadeGain(clip, playhead));
@@ -658,6 +739,21 @@ export class WebGLCompositor {
             if (rev) {
               activeRevAudio.add(clip.assetID);
               rev.el.volume = Math.min(1, Math.max(0, linearGain));
+              if (rev.failed) {
+                if (playing && rev.retryAt !== undefined && performance.now() >= rev.retryAt) {
+                  rev.failed = false;
+                  rev.retryAt = undefined;
+                  rev.ready = false;
+                  try {
+                    rev.el.src = rev.url;
+                    rev.el.load();
+                  } catch {
+                    // The error handler schedules the next attempt.
+                  }
+                }
+                if (!rev.el.paused) rev.el.pause();
+                continue;
+              }
               if (rev.ready) {
                 const key = `${clip.assetID}#rev`;
                 const targetRev = Math.max(0, Math.min(audAsset?.duration ?? rev.el.duration ?? 0, clipSourceTime(clip, playhead)));
@@ -666,7 +762,7 @@ export class WebGLCompositor {
                   this.applyClipEq(key, clip);
                   const rate = Math.max(0.25, Math.min(4, clip.speed * Math.abs(playbackRate)));
                   if (Math.abs(rev.el.playbackRate - rate) > 0.05) rev.el.playbackRate = rate;
-                  if (Math.abs(rev.el.currentTime - targetRev) > 0.25) rev.el.currentTime = targetRev;
+                  if (rev.el.ended || Math.abs(rev.el.currentTime - targetRev) > 0.25) rev.el.currentTime = targetRev;
                   if (rev.el.paused) void rev.el.play().catch(() => undefined);
                 } else {
                   if (!rev.el.paused) rev.el.pause();
@@ -679,7 +775,7 @@ export class WebGLCompositor {
             this.applyClipEq(clip.assetID, clip);
             const rate = Math.max(0.25, Math.min(4, clip.speed * Math.abs(playbackRate)));
             if (Math.abs(slot.el.playbackRate - rate) > 0.05) slot.el.playbackRate = rate;
-            if (Math.abs(slot.el.currentTime - targetSrc) > 0.25) slot.el.currentTime = targetSrc;
+            if (slot.el.ended || Math.abs(slot.el.currentTime - targetSrc) > 0.25) slot.el.currentTime = targetSrc;
             if (slot.el.paused) void slot.el.play().catch(() => undefined);
           } else if (!slot.el.paused) {
             slot.el.pause();

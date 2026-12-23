@@ -143,3 +143,21 @@
 - **测试**：`typecheck` 通过；`vitest` **12 文件 / 31 测试通过**（新增 `tests/upstream1221.test.ts`：覆盖报告 trimmed/split/removed、音轨占用时创建 A3、mock MCP 切标签拒绝→提示→放行/新项目；`mcpServer.test.ts` 断言 49 工具含新三工具）。
 - **实测（开发版 + 安装版 `D:\Editroom`）**：MCP 49 工具；`new_project` 带路径/无路径/已存在/缺目录；`save_project` 另存、覆盖、未保存报错、拒绝另一标签页占用；`open_project` 存在复用（`was_open:true`）、非法 JSON/非工程/缺失文件报错、`missing_media` 正确列出；A1/A2 占用时带声音视频链接音频进 A3 且不覆盖；静音视频 note；`add_solid` 裁剪覆盖报告；`duplicate_clip start:8` 生效；真实点击时间线标签切换后 `add_title` 被拒绝，`get_project` 返回 Note 后 `add_title` 恢复；安装版 smoke OK。
 - **安装包**：`windows/dist/Editroom-Windows-Setup-1.0.0.exe`，94,126,960 B，sha256 `2df7cc4dcdb7ce553e679451fd82457433635de3a6c87f8010f9509e1be82d53`；静默安装到 `D:\Editroom` 成功。
+
+
+## 同步原版 v1.4–v1.5.1（Video Scopes + 播放声音容错，2026-12-23）
+
+- **上游提交**：`1b75293`（预览旁新增波形/分量/矢量示波器）、`8526177`（示波器按钮独立图标）、`a714116`（Intel Mac 半浮点解码，Mac 构建专属）、`b8a8599`（循环/reader 失败时保持播放声音）、`e6dcebf`（Magic 增加 Opus 5.6，macOS 内置 AI 选项）、`8ec7c99`（修复播放中编辑后暂停/跳转崩溃 + 声音重启）；版本号/update feed 提交不移植。
+- **Video Scopes（Windows 实现）**：
+  - 新增 `src/shared/videoScopes.ts`：`scopeWeights`（SDR 54/19、HDR 67/15）、`scopePlace/scopeTarget`、`readScopes(rgba,w,h,hdr)` 从 256×144 采样生成三个 256×256 白字黑底迹线（波形 row=(255-y), x；RGB Parade 三通道按列 thirds 0/85/170；矢量按 row/col；命中先 80 再 +20 / +3，亮度累加）。
+  - 新增 `src/components/VideoScopesPanel.tsx`：三块 panel 固定 240px，绘制 ImageData（parade 红绿蓝染色），叠加亮度网格 0/100、矢量圆/十字/肤色线/75% 六色标；`objectFit: contain` 保持矢量方形。
+  - `PreviewView.tsx`：传输栏循环旁加自定义 scopes 图标按钮（`showScopes`/`toggleScopes` store，默认关，不持久化）；开启时 stage 采样 `glCanvas`（preserveDrawingBuffer=true）经隐藏 2D canvas `drawImage → getImageData(256×144) → readScopes`，节流 15fps；关闭即清空 traces 并卸载面板；布局把 stage 与面板放横向 flex，stage 保持剩余宽度与自适应缩放，不挤压预览比例。
+  - `i18n.ts` 新增中英文 `prev.scopes` 与 `scopes.*` 标题/提示；`editorStore.ts` 新增 `showScopes` 与 `toggleScopes`。
+  - 验证：`tests/videoScopes.test.ts` 单测权重/灰/红/HDR/黑白像素迹线索引；真实 dev 与安装版：彩条视频 t=1s 三个 canvas 亮像素 4815/8394/4863（另一次 3 项均有值），切 t=3 黑场变为 1641/1641/2129，点击关闭面板 canvas 数 5→2；截图目视三图迹线可见无变形。
+- **播放声音容错（Windows 实现）**：
+  - 新增 `src/shared/playbackResilience.ts`：`audioRetryDelay(failuresBefore)` = 首次 50ms，之后 250ms 翻倍，封顶 4s（对照上游 `retryLater`）。
+  - `MediaSlot` 及倒放音频槽增加 `failed / failures / retryAt`；`onerror`（音频）记录日志并设退避重试，不再只走代理/当作结束；`onloadeddata` 清零失败计数；渲染循环在失败且到点时设置 `src=url` 并 `load()`，成功后恢复当前时间映射；正常/倒放音频播放分支增加 `el.ended` 时重置 `currentTime` 并继续 `play()`。
+  - 修复配套隐患：`syncMediaAssets` 因 `playablePath` 代理替换而销毁旧媒体元素时，`disconnectAudioSource(assetId)` 断开并删除旧 `MediaElementAudioSourceNode` / GainNode 连接；否则新元素无法接入 WebAudio，电平表为 0 且无声音；同时清理被移除素材的倒放槽。
+  - 验证：`audioRetryDelay` 单测 [0,1,2,3,4,5,9]→[50,250,500,1000,2000,4000,4000]；真实页面：同步播放 music.wav 时电平表 12%；强制把音频元素 `src` 改坏触发 error 后，`load` 在 +52ms 恢复原 URL、随后 `play()` 恢复，音频时间继续前进且电平表恢复 12%。上游 8ec7c99 的 AVPlayerItem 崩溃在 HTMLMediaElement 架构不存在；e6dcebf (Magic Opus 5.6)、a714116 (Intel Mac Half Float) 与版本 feed 不适用。
+- **打包**：`npm run package:win` 首次遇 7za「另一个程序正在使用此文件 `.\Editroom.exe`」（杀软扫描/占锁）；杀进程并等待后清 `dist/win-unpacked` 重跑成功。产物 `windows/dist/Editroom-Windows-Setup-1.0.0.exe` **94,130,775 B**，sha256 `1f91bbcb3e1c532d628ad45f17eb747057b2914eab4268fecc34ce33aff07d97`；静默安装 `D:\Editroom` 成功，安装版 smoke OK（49 工具）并复测示波器按钮/三迹线/关闭正常。
+- **测试基线**：`typecheck` 通过；`vitest` **13 文件 / 35 测试通过**（新增 `tests/videoScopes.test.ts` 4 测试）。
