@@ -307,7 +307,7 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
       )}
 
       {/* Asset List */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '2px 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ flex: 1, overflowY: 'auto', scrollbarGutter: 'stable', padding: '2px 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
         {filtered.length === 0 ? (
           <div
             onClick={handlePickFiles}

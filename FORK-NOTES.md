@@ -161,3 +161,19 @@
   - 验证：`audioRetryDelay` 单测 [0,1,2,3,4,5,9]→[50,250,500,1000,2000,4000,4000]；真实页面：同步播放 music.wav 时电平表 12%；强制把音频元素 `src` 改坏触发 error 后，`load` 在 +52ms 恢复原 URL、随后 `play()` 恢复，音频时间继续前进且电平表恢复 12%。上游 8ec7c99 的 AVPlayerItem 崩溃在 HTMLMediaElement 架构不存在；e6dcebf (Magic Opus 5.6)、a714116 (Intel Mac Half Float) 与版本 feed 不适用。
 - **打包**：`npm run package:win` 首次遇 7za「另一个程序正在使用此文件 `.\Editroom.exe`」（杀软扫描/占锁）；杀进程并等待后清 `dist/win-unpacked` 重跑成功。产物 `windows/dist/Editroom-Windows-Setup-1.0.0.exe` **94,130,775 B**，sha256 `1f91bbcb3e1c532d628ad45f17eb747057b2914eab4268fecc34ce33aff07d97`；静默安装 `D:\Editroom` 成功，安装版 smoke OK（49 工具）并复测示波器按钮/三迹线/关闭正常。
 - **测试基线**：`typecheck` 通过；`vitest` **13 文件 / 35 测试通过**（新增 `tests/videoScopes.test.ts` 4 测试）。
+
+
+## 同步原版 2026-12-24（Join Clips / 全轨波纹 / insert_gap / 标记改进，2026-12-24）
+
+- **上游提交**：`dce0659`（Ripple Delete 全轨闭合 + `insert_gap` + `trim_clip ripple`）、`6223da9`（标记名按空间截断、仅旗标可点）、`84d2d56`（拖动标记时间读数使用标记颜色）、`2abd387`（媒体列表滚动条稳定占位修复 SwiftUI 崩溃）、`7839378`（Join Clips + split 不复制 transitionIn）；上游仍无新 Release（最新发布 v1.5.1）。
+- **Windows 对应实现**：
+  - `src/shared/timelineOps.ts`：新增 `rippleDelete`（按上游算法跨空闲未锁定轨道闭合、按 track depth/链接组处理 overPicture、busy 轨道不动、链接音画一起动或不动、锁定不动）；`insertGap`（原样时间，不额外 snap；切跨界 clip 再右移）；`rippleTrim` + `makeRoom`（长→推后、短→左闭；改起点时前移/后移全部轨道，已有音乐不被切）；`joinedClip/nextJoin/canJoin/joinClips`（按源起点、fade/transition、speed、transform/grade/grain/blend/eq/text/ramp/gain 等全量归一化比对，视频与链接音频成组；支持多段连续分割一次还原；锁定/任一修改拒绝）；`removeRange` 改为按原始时间计算（MCP 层帧对齐），`splitClip` 原有清 `transitionIn` 保持并加回归测试。
+  - `src/store/editorStore.ts`：`deleteSelected(ripple)` 走 `rippleDelete`；新增 `joinSelectedClips` / `moveMarker`；MCP `trim_clip` 计算 clamped newStart/newEnd，`ripple:true` 走 `rippleTrim` 并检查锁定；新增 `insert_gap` 校验帧对齐/锁定轨道/返回 `{gap,tracks,cut}`；`remove_range` 先帧对齐再调 `removeRange`。
+  - `electron/mcpServer.ts`：新增 `insert_gap` 工具定义（第 50 个）、更新 `trim_clip` 描述与 `ripple` schema、`MCP_INSTRUCTIONS`；`tests/mcpServer.test.ts` 断言 50 工具含 `insert_gap`。
+  - `src/components/TimelinePanel.tsx`：工具栏 Split 旁新增 Join Clips（不可合并时禁用）；标记按 tint 使用原版色值并显示名称标签（Canvas 测宽，最大 150px、到下一个标记前截断、<30px 隐藏，tooltip 完整名；仅旗标可右键删除/拖动，名称区域走标尺移动播放头）；新增 marker 拖动模式、帧对齐移动与标记色读数（深色字）；`data-clip-id`/`data-join-clips`/`data-marker-*` 仅作点验钩子。
+  - `src/components/LibraryView.tsx`：资源列表 `scrollbarGutter:'stable'` 固定预留滚动条槽位（Windows 是普通 flex 列表，无 SwiftUI 双向重排崩溃；此为等价预防）。
+  - `src/shared/i18n.ts`：`tl.join` / `tl.joinTip` 中英文。
+- **Linux/Windows 差异**：上游代码是 Swift/AppKit；`installed` 的 `TimelineCanvas` 标记拖拽/绘制与 `LibraryView` 布局为等价重写。上游 `MagicPlan` 只影响其内建 Magic；Windows 的 `splitClip` 已对 MCP/UI 统一清右侧转场。
+- **测试**：`typecheck` 通过；`vitest` **14 文件 / 41 测试通过**（新增 `tests/upstream1224.test.ts` 6 测试覆盖上游 SelfTest 的 Ripple/Join 场景与 8 种拒绝）。`mcp_smoke.mjs` 打印 **50 工具** / smoke OK。
+- **手工/CDP 实测（dev + 安装版）**：MCP `insert_gap {at:2,duration:1.5}` 在 V1/V2/A1/A2 开洞、切分 solid 与音乐并返回 cut；`remove_range 2–3.5` 还原 b 4–8/title 5–6；`delete_clips {ripple:true}` 删除 4–8 的 Solid 使晚于它的 V2 标题 9→5，音乐 0–10 不动；`trim_clip {clip_id, end:6, ripple:true}` 使 V1 0→6 且 V2 标题 5–6→7–8，再缩回 4 恢复标题 5–6；Split 0–6 at3 后真实鼠标选左段 + 点 Join Clips → 合成 0–6 且按钮禁用；标记至少两条时首条标签 CSS 截断（`scrollWidth 451 / clientWidth 46`，显宽 60），短名完整（28/28）；点击名称只移动播放头不改标记；拖旗标 60px → 时间 1→1.9333，拖动中读数 `00:00:01:28`、背景 `rgb(240,80,60)` 深色字，松开消失；媒体列表 `scrollbarGutter` 为 `stable`。
+- **打包**：`npm run package:win` 遇 7za 锁文件 `resources\elevate.exe`（杀软扫描临时锁；两次重试等待后成功）；产物 **94,139,558 B**，sha256 **aed5282e5e044e1bc08cc22c14d12dfbffc95c437528949d139e41511ad31379**；静默安装 `D:\Editroom` 成功；安装版 smoke 50 工具并复测 Join/标记/标签滚动槽。

@@ -18,14 +18,32 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useEditorStore } from '../store/editorStore';
-import { Clip, MediaAsset, Track } from '../shared/types';
-import { getClipName, projectDuration } from '../shared/timelineOps';
+import { Clip, MarkerTint, MediaAsset, Track } from '../shared/types';
+import { canJoin, getClipName, projectDuration, snapFrame } from '../shared/timelineOps';
+import { formatTimecode } from '../shared/shortcuts';
 import { useI18n } from '../shared/i18n';
 import { clipPlaybackSourceTime } from '../shared/speedRamp';
 
 const RULER_H = 26;
 const TRACK_H = 54;
 const HEADER_W = 148;
+
+const MARKER_COLORS: Record<MarkerTint, string> = {
+  yellow: '#F2B33D',
+  red: '#F0503C',
+  blue: '#5B9BF0',
+  green: '#6CC08B',
+  purple: '#B07CF0',
+};
+
+let markerMeasureCtx: CanvasRenderingContext2D | null = null;
+function markerTextWidth(text: string): number {
+  if (typeof document === 'undefined') return text.length * 6;
+  if (!markerMeasureCtx) markerMeasureCtx = document.createElement('canvas').getContext('2d');
+  if (!markerMeasureCtx) return text.length * 6;
+  markerMeasureCtx.font = '500 10px Consolas, monospace';
+  return Math.ceil(markerMeasureCtx.measureText(text).width);
+}
 
 const WaveformMini: React.FC<{ peaks: number[]; width: number; height: number }> = ({ peaks, width, height }) => {
   if (!peaks.length || width < 8) return null;
@@ -134,12 +152,15 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
   const deleteSelected = useEditorStore((s) => s.deleteSelected);
   const addMarkerAtPlayhead = useEditorStore((s) => s.addMarkerAtPlayhead);
   const deleteMarker = useEditorStore((s) => s.deleteMarker);
+  const moveMarker = useEditorStore((s) => s.moveMarker);
+  const joinSelectedClips = useEditorStore((s) => s.joinSelectedClips);
   const setInOut = useEditorStore((s) => s.setInOut);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [dragState, setDragState] = useState<{
-    mode: 'move' | 'trimL' | 'trimR' | 'scrub';
+    mode: 'move' | 'trimL' | 'trimR' | 'scrub' | 'marker';
     clipId?: string;
+    markerId?: string;
     startX: number;
     origStart: number;
     origEnd: number;
@@ -217,6 +238,10 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
   const handleGlobalMouseMove = (e: React.PointerEvent) => {
     if (!dragState) return;
     const dt = (e.clientX - dragState.startX) / pxPerSec;
+    if (dragState.mode === 'marker' && dragState.markerId) {
+      moveMarker(dragState.markerId, snapFrame(Math.max(0, dragState.origStart + dt), project.fps));
+      return;
+    }
     if (dragState.mode === 'scrub') {
       setPlayhead(clientXToTime(e.clientX));
       return;
@@ -296,6 +321,21 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
           <div style={{ width: 1, height: 14, background: 'var(--er-stroke)', margin: '0 4px' }} />
           <button onClick={splitAtPlayhead} className="er-pill" style={{ height: 22, padding: '0 8px', fontSize: 11 }} title={t('tl.splitTip')}>
             {t('tl.split')}
+          </button>
+          <button
+            data-join-clips
+            onClick={joinSelectedClips}
+            disabled={!canJoin(project, selectedIds, playhead)}
+            className="er-pill"
+            style={{
+              height: 22,
+              padding: '0 8px',
+              fontSize: 11,
+              opacity: canJoin(project, selectedIds, playhead) ? 1 : 0.42,
+            }}
+            title={t('tl.joinTip')}
+          >
+            {t('tl.join')}
           </button>
           <button onClick={() => deleteSelected(true)} className="er-pill" style={{ height: 22, padding: '0 8px', fontSize: 11 }} title={t('tl.rippleTip')}>
             <Trash2 size={11} />
@@ -575,30 +615,114 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                 </div>
               ))}
 
-              {project.markers.map((m) => (
-                <div
-                  key={m.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPlayhead(m.time);
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    deleteMarker(m.id);
-                  }}
-                  title={`${m.name} (${t('tl.markerRemoveTip')})`}
-                  style={{
-                    position: 'absolute',
-                    left: m.time * pxPerSec - 5,
-                    top: 2,
-                    width: 10,
-                    height: 12,
-                    background: '#F2C14E',
-                    clipPath: 'polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%)',
-                    cursor: 'pointer',
-                  }}
-                />
-              ))}
+              {[...project.markers]
+                .sort((a, b) => a.time - b.time)
+                .map((m, i, list) => {
+                  const mx = m.time * pxPerSec;
+                  const nextX = i + 1 < list.length ? list[i + 1].time * pxPerSec : Infinity;
+                  const room = Math.min(150, nextX - mx - 18);
+                  const full = markerTextWidth(m.name);
+                  const width = full <= room ? full : room >= 30 ? Math.floor(room) : 0;
+                  const color = MARKER_COLORS[m.tint] ?? MARKER_COLORS.yellow;
+                  return (
+                    <React.Fragment key={m.id}>
+                      {width > 0 && (
+                        <div
+                          data-marker-label={m.id}
+                          title={m.name}
+                          style={{
+                            position: 'absolute',
+                            left: mx + 1,
+                            top: 3,
+                            height: RULER_H - 5,
+                            width: width + 14,
+                            paddingLeft: 10,
+                            boxSizing: 'border-box',
+                            display: 'flex',
+                            alignItems: 'center',
+                            background: 'var(--er-panel)',
+                            color: 'var(--er-text)',
+                            fontSize: 10,
+                            fontWeight: 500,
+                            fontFamily: 'Consolas, monospace',
+                            cursor: 'ew-resize',
+                            zIndex: 1,
+                          }}
+                        >
+                          <span
+                            style={{
+                              display: 'block',
+                              width,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {m.name}
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        data-marker-flag={m.id}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          setDragState({
+                            mode: 'marker',
+                            markerId: m.id,
+                            startX: e.clientX,
+                            origStart: m.time,
+                            origEnd: m.time,
+                          });
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          deleteMarker(m.id);
+                        }}
+                        title={`${m.name} (${t('tl.markerRemoveTip')})`}
+                        style={{
+                          position: 'absolute',
+                          left: mx - 5,
+                          top: 2,
+                          width: 10,
+                          height: 12,
+                          background: color,
+                          clipPath: 'polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%)',
+                          cursor: 'grab',
+                          zIndex: 2,
+                        }}
+                      />
+                    </React.Fragment>
+                  );
+                })}
+              {dragState?.mode === 'marker' && (() => {
+                const dragged = project.markers.find((m) => m.id === dragState.markerId);
+                if (!dragged) return null;
+                const color = MARKER_COLORS[dragged.tint] ?? MARKER_COLORS.yellow;
+                const left = Math.min(Math.max(0, dragged.time * pxPerSec + 10), Math.max(0, timelineWidth - 110));
+                return (
+                  <div
+                    data-marker-drag-readout={dragged.id}
+                    style={{
+                      position: 'absolute',
+                      left,
+                      top: 4,
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      background: color,
+                      color: '#141414',
+                      fontSize: 10,
+                      fontWeight: 600,
+                      fontFamily: 'Consolas, monospace',
+                      whiteSpace: 'nowrap',
+                      pointerEvents: 'none',
+                      zIndex: 25,
+                    }}
+                  >
+                    {formatTimecode(dragged.time, project.fps)}
+                  </div>
+                );
+              })()}
             </div>
 
             {project.captionStyle.enabled && (
@@ -680,6 +804,7 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                     return (
                       <div
                         key={clip.id}
+                        data-clip-id={clip.id}
                         onPointerMove={(e) => {
                           if (activeTool === 'blade') return;
                           const rect = e.currentTarget.getBoundingClientRect();

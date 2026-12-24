@@ -564,6 +564,367 @@ export function splitClip(
   return { project: { ...project, clips: nextClips }, rightIds };
 }
 
+
+/** Deep equality for normalized clips (ignores missing vs undefined keys). */
+function sameValue(a: any, b: any): boolean {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return true;
+  if (a === null || a === undefined || b === null || b === undefined) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => sameValue(v, b[i]));
+  }
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+  const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue(a[k], b[k]));
+}
+
+/** The clip with the fields a cut is allowed to change normalized away. */
+function joinRest(c: Clip, eps: number): any {
+  const r: any = { ...c };
+  r.id = '_';
+  r.linkID = undefined;
+  r.start = 0;
+  r.duration = 1;
+  r.sourceStart = 0;
+  r.fadeIn = 0;
+  r.fadeOut = 0;
+  if (c.fadeIn < eps) delete r.fadeInCurve;
+  if (c.fadeOut < eps) delete r.fadeOutCurve;
+  return r;
+}
+
+function sameAfterJoin(x: Clip, y: Clip, fps: number): boolean {
+  const frame = 0.5 / fps;
+  const eps = 1e-3;
+  if (Math.abs(x.sourceStart - y.sourceStart) >= frame * Math.max(1, y.speed)) return false;
+  if (Math.abs(x.fadeIn - y.fadeIn) >= frame || Math.abs(x.fadeOut - y.fadeOut) >= frame) return false;
+  return sameValue(joinRest(x, eps), joinRest(y, eps));
+}
+
+/**
+ * `a` and `b` as the one clip they were cut from, if the cut is the only difference:
+ * the footage runs on across it and everything else about either side still matches, so
+ * splitting the joined clip there again gives the same two pieces.
+ */
+function joinedClip(a: Clip, b: Clip, fps: number): Clip | null {
+  const frame = 0.5 / fps;
+  const eps = 1e-3;
+  if (a.trackID !== b.trackID) return null;
+  if (Math.abs(a.start + a.duration - b.start) >= frame) return null;
+  if (b.transitionIn) return null;
+  if (a.fadeOut >= eps || b.fadeIn >= eps) return null;
+  const c: Clip = {
+    ...a,
+    duration: b.start + b.duration - a.start,
+    fadeOut: b.fadeOut,
+    fadeOutCurve: b.fadeOutCurve,
+  };
+  const left: Clip = { ...c, duration: a.duration, fadeOut: 0 };
+  const rightDur = b.duration;
+  const rightSrc = clipPlaysSource(c) ? Math.max(0, clipSourceTime(c, b.start)) : c.sourceStart;
+  const right: Clip = {
+    ...c,
+    id: b.id,
+    linkID: b.linkID,
+    start: b.start,
+    duration: rightDur,
+    sourceStart: rightSrc,
+    fadeIn: 0,
+    fadeOut: Math.min(c.fadeOut, rightDur),
+    transitionIn: undefined,
+  };
+  return sameAfterJoin(left, a, fps) && sameAfterJoin(right, b, fps) ? c : null;
+}
+
+function nextJoin(
+  project: Project,
+  ids: Iterable<string>,
+  nearT: number
+): { joined: Clip[]; gone: Set<string> } | null {
+  const picked = linkedClipIds(project, ids);
+  if (picked.size === 0) return null;
+  const unlocked = unlockedIds(project, picked);
+  if (unlocked.size !== picked.size) return null;
+  const groups = new Map<string, Clip[]>();
+  for (const c of project.clips) {
+    const key = c.linkID ?? c.id;
+    const arr = groups.get(key) ?? [];
+    arr.push(c);
+    groups.set(key, arr);
+  }
+  const groupOf = (c: Clip): Clip[] => groups.get(c.linkID ?? c.id) ?? [];
+  const pickedGroups = new Set(project.clips.filter((c) => picked.has(c.id)).map((c) => c.linkID ?? c.id));
+  const one = pickedGroups.size === 1;
+  const cuts: Array<{ a: Clip; b: Clip }> = [];
+  const tracks = new Set(project.clips.filter((c) => picked.has(c.id)).map((c) => c.trackID));
+  for (const track of tracks) {
+    const order = project.clips.filter((c) => c.trackID === track).sort((x, y) => x.start - y.start);
+    for (let i = 0; i + 1 < order.length; i++) {
+      const a = order[i];
+      const b = order[i + 1];
+      const inA = picked.has(a.id);
+      const inB = picked.has(b.id);
+      if (one ? inA !== inB : inA && inB) cuts.push({ a, b });
+    }
+  }
+  cuts.sort((x, y) => (one ? Math.abs(x.a.start + x.a.duration - nearT) - Math.abs(y.a.start + y.a.duration - nearT) : x.a.start - y.a.start));
+  const fps = project.fps > 0 ? project.fps : 30;
+  for (const { a, b } of cuts) {
+    const ga = groupOf(a);
+    const gb = groupOf(b);
+    if (ga.length !== gb.length) continue;
+    if ((a.linkID === undefined) !== (b.linkID === undefined)) continue;
+    if (a.linkID !== undefined && a.linkID === b.linkID) continue;
+    const whole: Clip[] = [];
+    for (const x of ga) {
+      const y = gb.find((v) => v.trackID === x.trackID);
+      if (!y) continue;
+      const merged = joinedClip(x, y, fps);
+      if (merged) whole.push(merged);
+    }
+    if (whole.length === ga.length && new Set(ga.map((x) => x.trackID)).size === ga.length) {
+      return { joined: whole, gone: new Set(gb.map((x) => x.id)) };
+    }
+  }
+  return null;
+}
+
+export function canJoin(project: Project, ids: Iterable<string>, nearT: number): boolean {
+  const arr = [...ids];
+  return arr.length > 0 && nextJoin(project, arr, nearT) !== null;
+}
+
+/** Join Clips: takes out cuts where a clip was split and both sides are still as they were. */
+export function joinClips(
+  project: Project,
+  ids: Iterable<string>,
+  nearT: number
+): { project: Project; selection: Set<string> } {
+  let left = linkedClipIds(project, ids);
+  let clips = project.clips.map((c) => ({ ...c }));
+  const fps = project.fps > 0 ? project.fps : 30;
+  const one = new Set(clips.filter((c) => left.has(c.id)).map((c) => c.linkID ?? c.id)).size === 1;
+  let working: Project = { ...project, clips };
+  while (true) {
+    const next = nextJoin(working, left, nearT);
+    if (!next) break;
+    const { joined, gone } = next;
+    for (const c of joined) {
+      const i = clips.findIndex((x) => x.id === c.id);
+      if (i >= 0) clips[i] = c;
+    }
+    clips = clips.filter((c) => !gone.has(c.id));
+    working = { ...working, clips };
+    const nextLeft = new Set([...left].filter((id) => !gone.has(id)));
+    for (const c of joined) nextLeft.add(c.id);
+    left = nextLeft;
+    if (one || new Set(clips.filter((c) => left.has(c.id)).map((c) => c.linkID ?? c.id)).size === 1) break;
+  }
+  return { project: { ...project, clips }, selection: left };
+}
+
+/** Opens `gap` seconds of empty time at `at` on the chosen unlocked tracks (or all unlocked tracks). */
+export function insertGap(project: Project, atRaw: number, durationRaw: number, trackNames?: string[]): Project {
+  const fps = project.fps > 0 ? project.fps : 30;
+  const at = Math.max(0, atRaw);
+  const gap = Math.max(0, durationRaw);
+  if (!(gap > 1e-9)) return project;
+  const chosen = new Set<string>();
+  if (trackNames && trackNames.length > 0) {
+    for (const name of trackNames) {
+      const tr = getTrackByName(project, name);
+      if (tr && !tr.locked) chosen.add(tr.id);
+    }
+  } else {
+    for (const tr of [...project.videoTracks, ...project.audioTracks]) {
+      if (!tr.locked) chosen.add(tr.id);
+    }
+  }
+  if (chosen.size === 0) return project;
+  let next = project;
+  const crossing = next.clips.filter(
+    (c) => chosen.has(c.trackID) && c.start < at - 1e-9 && c.start + c.duration > at + 1e-9
+  );
+  for (const c of crossing) {
+    if (next.clips.some((x) => x.id === c.id && x.start < at - 1e-9 && x.start + x.duration > at + 1e-9)) {
+      next = splitClip(next, c.id, at).project;
+    }
+  }
+  const eps = 0.5 / fps;
+  return {
+    ...next,
+    clips: next.clips.map((c) => (chosen.has(c.trackID) && c.start >= at - eps ? { ...c, start: c.start + gap } : c)),
+  };
+}
+
+/**
+ * Ripple Delete: deletes clips and closes the gap on their tracks and on every other
+ * unlocked track that is empty over the removed range (so later titles/sounds stay with
+ * their shots). Tracks with something else playing there stay put.
+ */
+export function rippleDelete(project: Project, idsInput: Iterable<string>): Project {
+  const ids = unlockedIds(project, linkedClipIds(project, idsInput));
+  if (ids.size === 0) return project;
+  const fps = project.fps > 0 ? project.fps : 30;
+  const eps = 0.5 / fps;
+  const allTracks = [...project.videoTracks, ...project.audioTracks];
+  const depth = new Map<string, number>();
+  allTracks.forEach((tr, i) => depth.set(tr.id, i));
+  const groups = new Map<string, Clip[]>();
+  for (const c of project.clips) {
+    if (!ids.has(c.id)) continue;
+    const key = c.linkID ?? c.id;
+    const arr = groups.get(key) ?? [];
+    arr.push(c);
+    groups.set(key, arr);
+  }
+  const sortedGroups = [...groups.values()]
+    .map((g) => [...g].sort((x, y) => (depth.get(x.trackID) ?? 0) - (depth.get(y.trackID) ?? 0) || x.start - y.start))
+    .sort((ga, gb) => (depth.get(ga[0].trackID) ?? 0) - (depth.get(gb[0].trackID) ?? 0) || ga[0].start - gb[0].start);
+  const cuts: Array<{ lead: Clip; removed: Clip[] }> = [];
+  for (const g of sortedGroups) {
+    const i = cuts.findIndex(
+      (cut) =>
+        cut.lead.start < g[0].start + g[0].duration - eps &&
+        cut.lead.start + cut.lead.duration > g[0].start + eps
+    );
+    if (i >= 0) cuts[i].removed.push(...g);
+    else cuts.push({ lead: g[0], removed: [...g] });
+  }
+  let clips = project.clips.filter((c) => !ids.has(c.id)).map((c) => ({ ...c }));
+  for (const cut of [...cuts].sort((x, y) => y.lead.start - x.lead.start)) {
+    const own = new Set(cut.removed.map((r) => r.trackID));
+    const leadEnd = cut.lead.start + cut.lead.duration;
+    const busy = new Set(
+      clips.filter((c) => c.start < leadEnd - eps && c.start + c.duration > cut.lead.start + eps).map((c) => c.trackID)
+    );
+    const overPicture = project.videoTracks.some(
+      (tr) => busy.has(tr.id) && (depth.get(tr.id) ?? 0) < (depth.get(cut.lead.trackID) ?? 0)
+    );
+    const moving = new Set(allTracks.filter((tr) => !tr.locked && !busy.has(tr.id)).map((tr) => tr.id));
+    if (overPicture) {
+      for (const trackID of [...moving]) if (!own.has(trackID)) moving.delete(trackID);
+    }
+    // A video and its linked sound stay together: neither moves if the other's track can't.
+    const later = clips.filter((c) => c.linkID !== undefined && c.start >= leadEnd - eps);
+    while (true) {
+      const stuck = later.find(
+        (c) =>
+          moving.has(c.trackID) &&
+          !own.has(c.trackID) &&
+          clips.some((other) => other.linkID === c.linkID && other.id !== c.id && !moving.has(other.trackID))
+      );
+      if (!stuck) break;
+      moving.delete(stuck.trackID);
+    }
+    for (const c of clips) {
+      if (moving.has(c.trackID) && c.start >= leadEnd - eps) c.start = Math.max(0, c.start - cut.lead.duration);
+    }
+    for (const r of [...cut.removed].sort((a, b) => b.start - a.start)) {
+      if (!moving.has(r.trackID)) {
+        for (const c of clips) {
+          if (c.trackID === r.trackID && c.start >= r.start + r.duration - 1e-6) {
+            c.start = Math.max(0, c.start - r.duration);
+          }
+        }
+      }
+    }
+  }
+  return { ...project, clips };
+}
+
+/** Moves what starts at/after the boundary by `gap` on unlocked tracks (ids when moving=true). */
+function makeRoom(project: Project, after: number, gap: number, ids: Set<string>, moving: boolean): Project {
+  const fps = project.fps > 0 ? project.fps : 30;
+  const eps = 0.5 / fps;
+  const from = new Map<string, number>();
+  for (const c of project.clips) {
+    if (ids.has(c.id)) from.set(c.trackID, moving ? c.start : c.start + c.duration);
+  }
+  let later = new Set(
+    project.clips
+      .filter((c) => !ids.has(c.id) && c.start >= (from.get(c.trackID) ?? after) - eps)
+      .map((c) => c.id)
+  );
+  later = new Set([...linkedClipIds(project, later)].filter((id) => !ids.has(id)));
+  const first = new Map<string, number>();
+  for (const c of project.clips) {
+    if (!later.has(c.id)) continue;
+    const cur = first.get(c.trackID);
+    first.set(c.trackID, cur === undefined ? c.start : Math.min(cur, c.start));
+  }
+  const locked = new Set([...project.videoTracks, ...project.audioTracks].filter((tr) => tr.locked).map((tr) => tr.id));
+  return {
+    ...project,
+    clips: project.clips.map((c) => {
+      if (locked.has(c.trackID)) return c;
+      if (ids.has(c.id)) return moving ? { ...c, start: c.start + gap } : c;
+      const f = first.get(c.trackID);
+      if (f !== undefined && c.start >= f - eps) return { ...c, start: c.start + gap };
+      return c;
+    }),
+  };
+}
+
+/** Ripple Trim (the edit behind trim_clip's ripple flag). */
+export function rippleTrim(project: Project, clipID: string, startRaw: number, endRaw: number): Project {
+  const original = project.clips.find((c) => c.id === clipID);
+  if (!original) return project;
+  const fps = project.fps > 0 ? project.fps : 30;
+  const eps = 0.5 / fps;
+  const minD = 1 / fps;
+  const ids = unlockedIds(project, linkedClipIds(project, [clipID]));
+  if (!ids.has(original.id)) return project;
+  const start = snapFrame(startRaw, fps);
+  const end = snapFrame(endRaw, fps);
+  const oldStart = original.start;
+  const oldEnd = original.start + original.duration;
+  let next = project;
+  if (end < oldEnd - 1e-9) {
+    next = removeRange(next, end, oldEnd);
+  }
+  if (end > oldEnd + 1e-9) {
+    const delta = end - oldEnd;
+    next = makeRoom(next, oldEnd, delta, ids, false);
+    next = {
+      ...next,
+      clips: next.clips.map((c) => (ids.has(c.id) ? { ...c, duration: c.duration + delta } : c)),
+    };
+  }
+  if (start > oldStart + 1e-9) {
+    const delta = start - oldStart;
+    next = {
+      ...next,
+      clips: next.clips.map((c) => {
+        if (!ids.has(c.id) || Math.abs(c.start - oldStart) >= eps) return c;
+        const newStart = c.start + delta;
+        const newDur = Math.max(minD, c.duration - delta);
+        const newSrc = clipPlaysSource(c) ? Math.max(0, clipSourceTime(c, newStart)) : c.sourceStart;
+        return { ...c, start: newStart, duration: newDur, sourceStart: newSrc, fadeIn: Math.min(c.fadeIn, newDur) };
+      }),
+    };
+    next = removeRange(next, oldStart, start);
+  }
+  if (start < oldStart - 1e-9) {
+    const by = oldStart - start;
+    next = makeRoom(next, oldStart, by, ids, true);
+    next = {
+      ...next,
+      clips: next.clips.map((c) => {
+        if (!ids.has(c.id)) return c;
+        const newStart = Math.max(0, c.start - by);
+        const newDur = c.duration + by;
+        const newSrc = clipPlaysSource(c) ? Math.max(0, clipSourceTime(c, newStart)) : c.sourceStart;
+        return { ...c, start: newStart, duration: newDur, sourceStart: newSrc, fadeOut: Math.min(c.fadeOut, newDur) };
+      }),
+    };
+  }
+  return next;
+}
+
 export function deleteClips(project: Project, ids: Iterable<string>, ripple = false): Project {
   const delSet = unlockedIds(project, linkedClipIds(project, ids));
   if (delSet.size === 0) return project;
@@ -1022,8 +1383,10 @@ export function reverseClips(project: Project, clipIDs: Iterable<string>, asGrou
  * (end - start). Locked tracks are left untouched.
  */
 export function removeRange(project: Project, startRaw: number, endRaw: number, trackNames?: string[]): Project {
-  const a = snapFrame(startRaw, project.fps);
-  const b = snapFrame(endRaw, project.fps);
+  // Ripple math is done on the given times as-is; the MCP handler snaps its
+  // arguments to frames before calling this (matching upstream Project.rippleRemove).
+  const a = Math.max(0, startRaw);
+  const b = endRaw;
   if (!(b > a)) return project;
   const dur = b - a;
   const minD = minClipDuration(project) * 0.5;

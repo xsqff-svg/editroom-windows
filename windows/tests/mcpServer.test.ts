@@ -42,9 +42,9 @@ describe('EditroomMCPServer', () => {
         body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
       });
       const listJson: any = await listRes.json();
-      expect(listJson.result.tools.length).toBe(49);
+      expect(listJson.result.tools.length).toBe(50);
       const toolNames = listJson.result.tools.map((t: any) => t.name);
-      expect(toolNames).toEqual(expect.arrayContaining(['new_project', 'open_project', 'save_project']));
+      expect(toolNames).toEqual(expect.arrayContaining(['new_project', 'open_project', 'save_project', 'insert_gap']));
 
       const callRes = await fetch(endpoint, {
         method: 'POST',

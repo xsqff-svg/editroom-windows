@@ -19,6 +19,7 @@ import {
   TextStyle,
   ThemeName,
   TimeStyle,
+  Track,
   TrackKind,
   Transcript,
   Transition,
@@ -29,6 +30,7 @@ import { applyThemeToDocument } from '../shared/themes';
 import { BUILT_IN_LOOKS } from '../shared/colorMath';
 import { ensureFontFamilyLoaded } from '../shared/fonts';
 import * as ops from '../shared/timelineOps';
+import { clipPlaysSource, clipTimelineSpan } from '../shared/speedRamp';
 
 function mcpHexToRgba(hex: string): RGBA {
   const clean = String(hex || '').replace('#', '').trim();
@@ -154,6 +156,7 @@ export interface EditorState {
   toggleReverse: (clipID: string) => void;
   reverseSelected: (asGroup?: boolean) => void;
   removeRange: (start: number, end: number, tracks?: string[]) => void;
+  joinSelectedClips: () => void;
   setSpeed: (clipID: string, speed: number) => void;
   setSpeedRamp: (clipID: string, opts: { speed?: number; around?: number; from?: number; to?: number; ease?: number; remove?: boolean }) => void;
   setGrade: (clipIDs: string[], grade: ColorGrade | undefined) => void;
@@ -176,6 +179,7 @@ export interface EditorState {
   setSequence: (patch: Partial<Pick<Project, 'width' | 'height' | 'fps' | 'name'>>) => void;
   addMarkerAtPlayhead: (name?: string, tint?: MarkerTint) => void;
   deleteMarker: (id: string) => void;
+  moveMarker: (id: string, time: number) => void;
   setInOut: (inPoint: number | null, outPoint: number | null) => void;
   generateCaptions: (clipIDs?: string[]) => void;
   updateCaptionStyle: (patch: Partial<CaptionStyle>) => void;
@@ -600,10 +604,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
+  joinSelectedClips: () => {
+    const p = get().activeProject();
+    const sel = get().selectedClipIds;
+    const t = get().playhead;
+    if (!ops.canJoin(p, sel, t)) return;
+    let selection: Set<string> = new Set();
+    get().commit((proj) => {
+      const res = ops.joinClips(proj, sel, t);
+      selection = res.selection;
+      return res.project;
+    });
+    set({ selectedClipIds: Array.from(selection) });
+  },
+
   deleteSelected: (ripple = false) => {
     const sel = get().selectedClipIds;
     if (sel.length === 0) return;
-    get().commit((p) => ops.deleteClips(p, sel, ripple));
+    get().commit((p) => (ripple ? ops.rippleDelete(p, sel) : ops.deleteClips(p, sel, false)));
     set({ selectedClipIds: [] });
   },
 
@@ -787,6 +805,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     get().commit((p) => ops.upsertMarker(p, { time: t, name, tint }).project);
   },
   deleteMarker: (id) => get().commit((p) => ops.deleteMarkers(p, [id])),
+  moveMarker: (id, time) => {
+    const m = get().activeProject().markers.find((x) => x.id === id);
+    if (!m) return;
+    const t = ops.snapFrame(Math.max(0, time), get().activeProject().fps);
+    if (Math.abs(t - m.time) < 1e-6) return;
+    get().commit((p) => ops.upsertMarker(p, { id, time: t }).project);
+  },
   setInOut: (inPoint, outPoint) => get().commit((p) => ops.setInOutPoints(p, inPoint, outPoint)),
 
   generateCaptions: (clipIDs) => get().commit((p) => ops.generateCaptionsFromClips(p, clipIDs)),
@@ -1170,9 +1195,34 @@ export async function handleMcpCommandFromMain(
       const before = snapshot();
       const target = before.clips.find((c) => c.id === args.clip_id);
       if (!target) throw new Error('Clip not found.');
+      const fps = before.fps > 0 ? before.fps : 30;
       const kept = ops.unlockedIds(before, ops.linkedClipIds(before, [args.clip_id]));
-      if (typeof args.start === 'number') store.trimHead(args.clip_id, args.start);
-      if (typeof args.end === 'number') store.trimTail(args.clip_id, args.end);
+      let newStart = target.start;
+      let newEnd = target.start + target.duration;
+      if (typeof args.start === 'number') {
+        const earliest = clipPlaysSource(target) ? target.start - clipTimelineSpan(target, 0, target.sourceStart) : 0;
+        newStart = ops.snapFrame(Math.max(0, earliest, args.start), fps);
+      }
+      if (typeof args.end === 'number') {
+        let latest = Infinity;
+        const limit = ops.sourceLimit(before, target);
+        if (clipPlaysSource(target) && limit !== null) {
+          latest = target.start + clipTimelineSpan(target, target.sourceStart, limit);
+        }
+        newEnd = ops.snapFrame(Math.min(latest, args.end), fps);
+      }
+      if (newEnd - newStart < 1 / fps) throw new Error('That would leave the clip with no length.');
+      const startChanged = Math.abs(newStart - target.start) > 1e-9;
+      const endChanged = Math.abs(newEnd - (target.start + target.duration)) > 1e-9;
+      if (args.ripple === true) {
+        if (startChanged || endChanged) {
+          if (!kept.has(target.id)) throw new Error("That clip's track is locked.");
+          store.commit((p) => ops.rippleTrim(p, target.id, newStart, newEnd));
+        }
+        return { ok: true, start: newStart, end: newEnd };
+      }
+      if (startChanged) store.trimHead(args.clip_id, newStart);
+      if (endChanged) store.trimTail(args.clip_id, newEnd);
       return overwriteFields(before, kept, { ok: true });
     }
     case 'split_clip': {
@@ -1221,12 +1271,52 @@ export async function handleMcpCommandFromMain(
       store.commit((p) => ops.reverseClips(p, ids, asGroup));
       return { ok: true, count: ids.length, as_group: asGroup };
     }
+    case 'insert_gap': {
+      const fps = project.fps > 0 ? project.fps : 30;
+      const at = ops.snapFrame(Number(args.at), fps);
+      const gap = ops.snapFrame(Number(args.duration), fps);
+      if (!Number.isFinite(at) || !Number.isFinite(gap) || at < 0 || gap <= 0.5 / fps) {
+        throw new Error('at has to be 0 or more, and duration at least a frame.');
+      }
+      const trackNames: string[] | undefined = Array.isArray(args.tracks) && args.tracks.length > 0
+        ? args.tracks.map(String)
+        : undefined;
+      let chosenIds: Set<string>;
+      if (trackNames) {
+        const resolved = trackNames.map((n) => ops.getTrackByName(project, n)).filter(Boolean) as Track[];
+        if (resolved.length === 0) throw new Error('No matching tracks.');
+        chosenIds = new Set(resolved.filter((t) => !t.locked).map((t) => t.id));
+        if (chosenIds.size === 0) throw new Error('Those tracks are locked.');
+      } else {
+        chosenIds = new Set(
+          [...project.videoTracks, ...project.audioTracks].filter((t) => !t.locked).map((t) => t.id)
+        );
+        if (chosenIds.size === 0) throw new Error('Every track is locked.');
+      }
+      const cut = project.clips.filter(
+        (c) => chosenIds.has(c.trackID) && c.start < at - 0.5 / fps && c.start + c.duration > at + 0.5 / fps
+      );
+      const cutInfo = cut.map((c) => ({
+        id: c.id,
+        name: ops.getClipName(project, c),
+        track: ops.getTrackLabel(project, c.trackID),
+      }));
+      store.commit((p) => ops.insertGap(p, at, gap, trackNames));
+      return {
+        gap: { start: Math.round(at * 1000) / 1000, end: Math.round((at + gap) * 1000) / 1000 },
+        tracks: chosenIds.size,
+        cut: cutInfo,
+      };
+    }
     case 'remove_range': {
-      const start = Number(args.start);
-      const end = Number(args.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start + 1 / (project.fps || 30)) {
+      const fps = project.fps > 0 ? project.fps : 30;
+      const rawStart = Number(args.start);
+      const rawEnd = Number(args.end);
+      if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart < 0 || rawEnd <= rawStart + 1 / fps) {
         throw new Error('end has to be after start (and start 0 or more).');
       }
+      const start = ops.snapFrame(rawStart, fps);
+      const end = ops.snapFrame(rawEnd, fps);
       const tracks: string[] | undefined = Array.isArray(args.tracks) && args.tracks.length > 0
         ? args.tracks.map(String)
         : undefined;

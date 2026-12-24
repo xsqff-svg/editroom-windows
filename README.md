@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **49**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **50**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、Join Clips 合并片段、全轨 Ripple Delete / `insert_gap` / 带 `ripple` 的 `trim_clip`、标记名自适应截断与拖动着色时间读数、媒体库稳定滚动条槽位、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-23 同步原版 v1.4–v1.5.1 的视频示波器与播放声音容错 + 1.3.7–1.3.12 / main 12-21 全部功能后的重新打包版）：1f91bbcb3e1c532d628ad45f17eb747057b2914eab4268fecc34ce33aff07d97
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-24 同步原版 12-24 的 Join Clips、全轨波纹编辑、`insert_gap` / ripple trim 与标记改进 + v1.4–v1.5.1 / 1.3.7–1.3.12 / main 12-21 全部功能后的重新打包版）：aed5282e5e044e1bc08cc22c14d12dfbffc95c437528949d139e41511ad31379
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -152,7 +152,7 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
 
 ### 4.3 AI 项目管理、标签切换保护与覆盖提示（同步原版 main 2026-12-21）
 
-- **MCP 项目操作**：新增 `new_project {path?}`（新建项目，可同时指定保存路径）与 `open_project {path}`（打开 `.editroom.json` 工程；若已打开则切到原标签页并返回 `was_open:true`，缺失素材在 `missing_media` 列出）；`save_project` 支持 `{path?, overwrite?}` 另存/覆盖，未保存过且不给路径会报错。`get_project` 返回 `path`；MCP 工具总数 47 → **49**。
+- **MCP 项目操作**：新增 `new_project {path?}`（新建项目，可同时指定保存路径）与 `open_project {path}`（打开 `.editroom.json` 工程；若已打开则切到原标签页并返回 `was_open:true`，缺失素材在 `missing_media` 列出）；`save_project` 支持 `{path?, overwrite?}` 另存/覆盖，未保存过且不给路径会报错。`get_project` 返回 `path`；MCP 工具总数 47 → **49**（12-24 后续同步增至 **50**，新增 `insert_gap`）。
 - **标签页保护**：每个项目独立标签页；空标签页会被 `new_project` 复用，其余项目保持打开。AI 的编辑归属到具体项目实例：若用户切换到别的标签页，后续编辑工具会被拒绝并提示两个项目名称与回到原项目的方法；`get_project` 会附带切换提示，确认后 AI 才跟随新标签页继续；只读 `list_looks` 不受限。
 - **覆盖片段报告**：`add_clip`、`add_title`、`add_solid`、`move_clip`、`trim_clip`、`duplicate_clip` 结果新增 `overwrote`（片段名、轨道、被裁剪/分割/移除与前后时间范围）和 `note`；`duplicate_clip` 支持 `start` 指定副本位置。
 - **声音轨避让**：带声音的视频添加时优先放到该时段空闲的音轨；若所有音轨都忙则自动新建音轨，不再覆盖已有音频；视频本身无声音时返回 `note` 说明未添加音频 clip。
@@ -166,6 +166,18 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
 - **播放声音容错（v1.5）**：预览音频元素加载/解码出错时不再当作音轨结束，按 50ms（首次）→ 250ms → 500ms → 1s → 2s → 最长 4s 的退避重试并记录日志；已播放到结尾的音频在循环/继续播放时显式重置 `currentTime`；被代理文件替换掉的旧媒体元素会断开旧 WebAudio 节点并重建连接，声音与电平表不再静默；倒放音频缓存槽同样支持错误重试。
 - **平台差异**：原版 v1.5.1 的暂停/跳转崩溃来自 AVFoundation 双 AVPlayerItem 交接，Windows 使用 HTMLMediaElement，不存在该崩溃路径；本版以音频错误重试、结束重置与音源重连提供等价的「播放中不丢声音」保障。原版 v1.4 的 Intel Mac HDR half-float 解码与版本/更新 feed 提交不适用；演示中预览与导出仍为 SDR。
 - 验证：`vitest` 新增 `tests/videoScopes.test.ts`（权重、定位、三迹线像素、重试退避）；CDP 真点示波器按钮，彩条测试片下三个 canvas 均有非零迹线、切到黑场后迹线随之变化、再次点击关闭后面板移除；预览音频播放时电平表非零，强制制造加载错误后 52ms 内重新加载并恢复播放与电平表。
+
+### 4.5 同步原版 2026-12-24（Join Clips / 全轨波纹 / insert_gap / 标记改进）
+
+- **Join Clips**：时间线工具栏 `Split at Playhead` 旁新增「合并片段 / Join Clips」按钮（默认在所选片段不能合并时禁用）。只有分割后两侧仍完全一致（源起点、速度、淡入淡出、调色、变换、特效、EQ、文字、链接关系等全部相同；右侧开头没有转场）才把切点接回去，多段连续分割可一次全部还原；任一侧被裁剪、调色、移动、加转场、改速度、解除链接、改音量或轨道被锁定都会拒绝。分割片段时右侧不再复制 `transitionIn`（此前已生效并新增回归断言）。
+- **Ripple Delete 全轨闭合**：删除片段/音频时，除了自身轨道，还在所有未锁定且该时段空闲的轨道上闭合空隙——后面的标题、音效跟着镜头一起左移；该时段已有内容（如贯穿的音乐）的轨道保持不动；压在被删镜头上的标题只影响标题轨；视频与链接音频必须一起动或一起不动；锁定轨道不参与。MCP `delete_clips {ripple:true}` 与 UI「波纹删」都走这套规则。
+- **`insert_gap`（MCP 第 50 个工具）**：`insert_gap {at, duration, tracks?}` 在所有未锁定轨道（或指定轨道）的时间点开一段空白，跨过该点的片段被切开、之后内容整体右移并保持同步；返回 `gap{start,end}, tracks, cut[]`。指定轨道全部锁定时报错 `Those tracks are locked.`，全部轨道锁定报错 `Every track is locked.`；`remove_range` 同样走统一的轨道解析，MCP 入参先按帧对齐后再做波纹运算。
+- **`trim_clip` 支持 `ripple: true`**：拖动片段开头/结尾时，后续所有未锁定轨道跟着让位或回收，而不是覆盖；片段拉长时已跨越该点的音乐不被切断；目标轨道锁定时按原版报错。`remove_range` 的纯函数按原版使用未取整的起止时间计算，MCP 层负责帧对齐。
+- **标记改进**：
+  - 标记名显示在旗标右侧，按到下一个标记的可用宽度自动截断（最大 150px；不足 30px 只显示旗标），悬停显示完整名称；点击名称按标尺位置移动播放头，只有旗标可拖动/右键删除。
+  - 拖动标记时在旗标旁显示时间码读数，背景使用标记自身颜色（黄 `#F2B33D` / 红 `#F0503C` / 蓝 `#5B9BF0` / 绿 `#6CC08B` / 紫 `#B07CF0`），文字深色；播放头读数保持橙色。
+- **媒体库**：资源列表设置 `scrollbar-gutter: stable` 为滚动条固定预留空间（对应原版修复滚动条出现/消失与缩略图互相挤压导致的 SwiftUI 布局循环崩溃；Windows 的 flex 列表本身无该循环）。
+- **验证**：`typecheck` 通过；`vitest` **14 文件 / 41 测试通过**（新增 `tests/upstream1224.test.ts` 6 个测试：全轨 insert_gap/remove_range、ripple trim 拉长/缩短/改起点、ripple delete 各分支、Join Clips 还原与 8 种拒绝、split 清转场；`mcpServer.test.ts` 断言 50 工具含 `insert_gap`）。dev 与安装版实测：MCP 50 工具；insert_gap 在 4 条轨道开洞并切分跨界片段、remove_range 还原；`delete_clips ripple` 把后续标题从 9s 带到 5s 而音乐不动；`trim_clip {end:6,ripple:true}` 把标题 5–6 推到 7–8；Split→选中→Join 还原 0–6；标记名长文本截断（scrollWidth 451→视宽 46）而短名称完整、点击名称只动播放头、真实拖动旗标 1s→1.933s 且读数背景为 `rgb(240,80,60)`、松开即消失；安装版 smoke 50 工具、Join 与标记复测通过。
 
 ### 5. 音频效果
 
@@ -209,7 +221,7 @@ node scripts/mcp_call.mjs separate_vocals '{"asset_id":"<asset_id>"}'
 | **调色与 LUT** | 8 款内置 Look、`.cube` 3D LUT 导入、5 项基础滑块、3 路色轮 | ✅ | ✅ | 统一烘焙为 `32³` 3D LUT，WebGL2 预览与 FFmpeg 导出像素对齐 |
 | **音频与导出** | 立体声 VU 电平表、波形图、多画幅(`16:9`/`9:16`/`1:1`/`4:5`)、`-14/-16/-23 LUFS` | ✅ | ✅ | 自动探测 `NVENC` / `AMF` / `QSV` 硬件加速或 `libx264` |
 | **节拍与字幕** | Spectral-flux 节拍/BPM 网格吸附、Whisper 本地转字幕 + `.srt/.vtt` | ✅ | ✅ | 字幕支持字体/字间距/对齐/阴影；支持 `faster-whisper`/`openai-whisper` 或 `whisper-cli.exe` |
-| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **49** 个工具（含画面打标、EQ、响度均衡、人声分离、字体/标题样式、`set_effects`、`remove_range`），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
+| **AI MCP 控轨** | 内置本地 MCP Server（`127.0.0.1:47920/mcp` + Stdio 桥接） | ✅ | ✅ | 提供 **50** 个工具（含画面打标、EQ、响度均衡、人声分离、字体/标题样式、`set_effects`、`remove_range`），支持 HTTP 直连与 `ELECTRON_RUN_AS_NODE` Stdio 桥接 |
 | **多语言 UI** | 简体中文 / English 实时切换 | ❌（仅英文） | ✅ | 默认简体中文，针对 Windows 交互优化 |
 | **打包分发** | Windows 安装向导与便携目录构建 | DMG (Mac) | ✅ | NSIS 安装包 (`electron-builder`) |
 | **Roadmap** | 本地 Apple Intelligence Magic 浮窗、FCPXML 导出、遮罩/绿幕抠像、关键帧推拉镜头 | ✅ | ⏳ 规划中 | 人声分离已在 AINeil 增强分支落地（Demucs）；其余逐步补齐 |
@@ -381,5 +393,5 @@ Editroom-Windows/
 | `even_audio_levels` | 逐音频 clip 测 EBU R128 LUFS 并补 gain 到目标值 | `even_audio_levels {"target_lufs":-16}` |
 | `separate_vocals` | Demucs (`htdemucs`) 人声/伴奏分离，产物自动入库 | `separate_vocals {"asset_id":"…"}` |
 
-完整 49 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
+完整 50 工具与调用示例见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)；里程碑与验证记录见 [`FORK-NOTES.md`](./FORK-NOTES.md)。
 

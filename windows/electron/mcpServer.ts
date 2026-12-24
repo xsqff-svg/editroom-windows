@@ -52,7 +52,7 @@ function def(
 export const MCP_INSTRUCTIONS =
   'Editroom is a video editor. Times are in seconds. Video tracks are V1, V2, ... (V1 is bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... ' +
   'A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. Placing, moving or trimming over another clip on the same track overwrites what is underneath. ' +
-  'Start with get_project and list_media; list_fonts lists available title fonts (system + imported); analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_effects adds film grain and Photoshop-style blend modes; set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; remove_range takes a stretch of time out of the whole sequence; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
+  'Start with get_project and list_media; list_fonts lists available title fonts (system + imported); analyze_media finds a song\'s beats/BPM; tag_media labels what is visible in every clip (then search_media(shows=...) finds clips by content); set_effects adds film grain and Photoshop-style blend modes; set_eq applies a 3-band clip EQ; even_audio_levels normalizes clip loudness; remove_range takes a stretch of time out of the whole sequence; insert_gap opens room on every track; trim_clip with ripple moves everything after the clip to stay in sync; separate_vocals runs Demucs to split vocals/accompaniment; look_at_media shows frames of a clip; get_frame shows the rendered cut; search_media searches notes, content tags and transcripts. ' +
   'new_project, open_project and save_project (with a path) start, open and save projects, each in its own tab; the other tools always work on the tab in front, and are refused if the person has changed tabs since your last call. Each edit creates one undo step and can be undone with history.';
 
 export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
@@ -117,10 +117,11 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     start: num('New start in seconds.'),
     track: str('Optional target track (V1, A1...).'),
   }, ['clip_id', 'start']),
-  def('trim_clip', 'Trim clip', "Moves a clip start and/or end edge on the timeline. An edge pulled out over another clip overwrites it; the result lists any clips that were.", {
+  def('trim_clip', 'Trim clip', "Moves a clip start and/or end edge on the timeline. An edge pulled out over another clip overwrites it; the result lists any clips that were. With ripple, every track moves instead of being overwritten: a longer clip pushes everything after it later, a shorter one closes the gap, and all tracks stay in sync.", {
     clip_id: str('Clip id.'),
     start: num('New start edge in seconds.'),
     end: num('New end edge in seconds.'),
+    ripple: bool('Move everything after the clip on every unlocked track by as much (default false). Pulling start earlier keeps the clip where it starts and adds the time after it. Clips already playing at that point, like music, are not cut when it gets longer.'),
   }, ['clip_id']),
   def('split_clip', 'Split clip', 'Splits a clip (and linked partner) at timeline time.', {
     clip_id: str('Clip id.'),
@@ -135,6 +136,11 @@ export const MCP_TOOL_DEFINITIONS: MCPToolDefinition[] = [
     end: num('Where it ends, in seconds (> start + 1 frame).'),
     tracks: { type: 'array', items: { type: 'string' }, description: 'Only these tracks (V1, A1...). Default: every unlocked track.' },
   }, ['start', 'end']),
+  def('insert_gap', 'Insert a gap', 'Opens empty time at a point on every track (or only the tracks given), the reverse of remove_range: everything after it moves later together and stays in sync. Clips crossing the point are cut there; the result lists them. To make one clip longer, use trim_clip with ripple.', {
+    at: num('Where the gap starts, in seconds.'),
+    duration: num('How long it is, in seconds.'),
+    tracks: { type: 'array', items: { type: 'string' }, description: 'Only these tracks (V1, A1...). Default: every unlocked track.' },
+  }, ['at', 'duration']),
   def('duplicate_clip', 'Duplicate clip', "Duplicates a clip (and linked partner). What's underneath on that track is overwritten; the result lists any clips that were.", {
     clip_id: str('Clip id.'),
     start: num('Optional target start time.'),
