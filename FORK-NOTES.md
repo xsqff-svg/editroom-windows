@@ -177,3 +177,11 @@
 - **测试**：`typecheck` 通过；`vitest` **14 文件 / 41 测试通过**（新增 `tests/upstream1224.test.ts` 6 测试覆盖上游 SelfTest 的 Ripple/Join 场景与 8 种拒绝）。`mcp_smoke.mjs` 打印 **50 工具** / smoke OK。
 - **手工/CDP 实测（dev + 安装版）**：MCP `insert_gap {at:2,duration:1.5}` 在 V1/V2/A1/A2 开洞、切分 solid 与音乐并返回 cut；`remove_range 2–3.5` 还原 b 4–8/title 5–6；`delete_clips {ripple:true}` 删除 4–8 的 Solid 使晚于它的 V2 标题 9→5，音乐 0–10 不动；`trim_clip {clip_id, end:6, ripple:true}` 使 V1 0→6 且 V2 标题 5–6→7–8，再缩回 4 恢复标题 5–6；Split 0–6 at3 后真实鼠标选左段 + 点 Join Clips → 合成 0–6 且按钮禁用；标记至少两条时首条标签 CSS 截断（`scrollWidth 451 / clientWidth 46`，显宽 60），短名完整（28/28）；点击名称只移动播放头不改标记；拖旗标 60px → 时间 1→1.9333，拖动中读数 `00:00:01:28`、背景 `rgb(240,80,60)` 深色字，松开消失；媒体列表 `scrollbarGutter` 为 `stable`。
 - **打包**：`npm run package:win` 遇 7za 锁文件 `resources\elevate.exe`（杀软扫描临时锁；两次重试等待后成功）；产物 **94,139,558 B**，sha256 **aed5282e5e044e1bc08cc22c14d12dfbffc95c437528949d139e41511ad31379**；静默安装 `D:\Editroom` 成功；安装版 smoke 50 工具并复测 Join/标记/标签滚动槽。
+
+
+## 审阅原版 2026-12-27 两个提交（均不适用 Windows，无代码/包变更）
+
+- `5c13b41 Stop the timeline flickering when a new tab opens`（Swift `TimelineCanvas.setFrameSize` + `EditorModel.timelineSized/takeTimelineSize` + `Workspace.select`）：macOS 问题是新建标签页的 `NSView` 先用猜测 frame 画第一遍，异步 `setFrameSize` 量到真实尺寸后才 `fitRows()`/`zoomToFit()`，把轨道挪到中间造成闪烁；修法是切标签时从上一个 `EditorModel` 复制 `viewWidth/viewHeight`，在首次绘制前完成布局。
+  - Windows 无对应路径可移植：`TimelinePanel` 在所有标签页间复用同一个 DOM 组件（App 不按 tab key 重挂载），轨道高固定 `TRACK_H=54` 且从顶部排、没有 `fitRows` 垂直居中或 `ResizeObserver` 驱动的首帧二次布局；`timelineWidth = max(900, ceil(max(20, duration+10)*pxPerSec))` 同步算出，`pxPerSec` 全局共享；面板高度由 App 既有 state 同步传入。CDP 实测：在有 30s 片段的 2560px 时间线上点顶部「新建工程标签页」按钮，60 次 16ms 采样只在切换当次看到宽度 2560→1280、子节点 6→7 的一次内容更新，后续所有帧 `x=148,y=675,h=242` 不变，无轨道位移/二次重排。强行加尺寸缓存/首帧布局状态反而引入多余状态，故不修改 app 代码。
+- `9780fd4 Convert optional Magic overlay rectangles directly (#92)`（`Editroom/Magic/MagicThinking.swift`）：仅修复 macOS 优化构建中 `Optional.map(toOverlay)` 闭包读弱引用窗口尺寸时的 Swift 运行时崩溃；Windows 没有 `MagicThinking`、没有 Magic 窗口叠加矩形代码（Magic = Hermes 经 MCP），无等价路径。
+- 结论：这两个提交均为 macOS 专属/架构不适用，Windows 版功能不变，**不需要重新打包或更新安装包**（现发布仍为 `780909a` / `aed5282e…31379`）。本地 dev 复测后已恢复安装版空白工程。
