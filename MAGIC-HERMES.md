@@ -7,7 +7,7 @@ Windows 版没有这个 UI 入口；等价能力 = **Hermes 作为大脑 + Editr
 
 - Editroom 启动时在 `http://127.0.0.1:47920/mcp` 开 MCP 服务器（HTTP JSON-RPC，127.0.0.1-only，无鉴权）。
 - Hermes 侧已注册纯 MCP 服务器 `editroom` → **50 个工具**以 `mcp__editroom__*` 名字出现在延迟工具目录里（`tool_search` / `tool_describe` / `tool_call` 使用）。
-- 新增工具：`tag_media`（画面内容打标）、`set_eq`（3 段 EQ）、`even_audio_levels`（EBU R128 音量均衡）、`separate_vocals`（Demucs 人声/伴奏分离）、`list_fonts`、`set_effects`（胶片颗粒 Grain + 18 种 Blend 混合模式）、`remove_range`（删除时间区间并闭合空隙）；`reverse_clip` 支持 `clip_ids` 多选与 `as_group` 整组倒放；`set_title_style` 新增 `tracking` / `shadow_angle`；`set_track` 新增 `name`；2026-12-21 新增 `new_project` / `open_project`，`save_project` 支持 `path` / `overwrite`；2026-12-24 新增 `insert_gap`，`trim_clip` 增加 `ripple` 选项。
+- 新增工具：`tag_media`（画面内容打标）、`set_eq`（3 段 EQ）、`even_audio_levels`（EBU R128 音量均衡）、`separate_vocals`（Demucs 人声/伴奏分离）、`list_fonts`、`set_effects`（胶片颗粒 Grain + 18 种 Blend 混合模式）、`remove_range`（删除时间区间并闭合空隙）；`reverse_clip` 支持 `clip_ids` 多选与 `as_group` 整组倒放；`set_title_style` 新增 `tracking` / `shadow_angle`；`set_track` 新增 `name`；2026-12-21 新增 `new_project` / `open_project`，`save_project` 支持 `path` / `overwrite`；2026-12-24 新增 `insert_gap`，`trim_clip` 增加 `ripple` 选项；2026-12-28 工具数仍为 50，仅 UI 能力新增：多录音来源、0.5×–2× 播放速度、窄窗口播放条、坏起点视频修复。
 - 前提：**Editroom 桌面程序必须开着**（MCP 服务器进程内嵌在 Electron 主进程）。
 - 自检：`node D:\ai-projects\editroom-windows\scripts\mcp_smoke.mjs` → 打印 server / tools: 50 / smoke OK。
 
