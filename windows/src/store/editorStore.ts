@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isPlaybackSpeed } from '../shared/playbackSpeed';
 import {
   AppSettings,
   BeatAnalysis,
@@ -62,6 +63,8 @@ export interface WorkspaceTab {
   project: Project;
   past: Project[];
   future: Project[];
+  /** Viewer playback speed owned by this tab (defaults to 1). */
+  playbackSpeed?: number;
 }
 
 export type ActiveTool = 'select' | 'blade';
@@ -73,6 +76,7 @@ export interface EditorState {
   playhead: number;
   playing: boolean;
   playbackRate: number;
+  playbackSpeed: number;
   loop: boolean;
   showScopes: boolean;
   activeTool: ActiveTool;
@@ -112,6 +116,7 @@ export interface EditorState {
   setPlayhead: (t: number) => void;
   setPlaying: (playing: boolean) => void;
   setPlaybackRate: (rate: number) => void;
+  setPlaybackSpeed: (speed: number) => void;
   toggleLoop: () => void;
   toggleScopes: () => void;
   setActiveTool: (tool: ActiveTool) => void;
@@ -170,6 +175,7 @@ export interface EditorState {
   pasteGrade: () => void;
   setTransform: (clipID: string, transform: ClipTransform | undefined) => void;
   setAudio: (clipID: string, patch: { gainDB?: number; fadeIn?: number; fadeOut?: number; fadeInCurve?: FadeCurve; fadeOutCurve?: FadeCurve }) => void;
+  setClipsRecording: (clipIDs: string[], recording: number) => void;
   setEq: (clipID: string, patch: Partial<ClipEQ>) => void;
   setTransition: (clipID: string, transition: Transition | undefined) => void;
   setTitleStyle: (clipID: string, patch: Partial<TextStyle>) => void;
@@ -218,6 +224,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   playhead: 0,
   playing: false,
   playbackRate: 1,
+  playbackSpeed: 1,
   loop: false,
   showScopes: false,
   activeTool: 'select',
@@ -261,6 +268,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selectedClipIds: [],
       playhead: 0,
       playing: false,
+      playbackRate: 1,
+      playbackSpeed: 1,
     }));
   },
 
@@ -271,11 +280,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const nextTabs = s.tabs.filter((t) => t.id !== tabId);
       const nextActive =
         s.activeTabId === tabId ? nextTabs[Math.max(0, idx - 1)].id : s.activeTabId;
-      return { tabs: nextTabs, activeTabId: nextActive, selectedClipIds: [], playing: false };
+      const nextTab = nextTabs.find((t) => t.id === nextActive);
+      return {
+        tabs: nextTabs,
+        activeTabId: nextActive,
+        selectedClipIds: [],
+        playing: false,
+        playbackRate: 1,
+        playbackSpeed: s.activeTabId === tabId ? nextTab?.playbackSpeed ?? 1 : s.playbackSpeed,
+      };
     });
   },
 
-  switchTab: (tabId) => set({ activeTabId: tabId, selectedClipIds: [], playing: false, playhead: 0 }),
+  switchTab: (tabId) =>
+    set((s) => {
+      const next = s.tabs.find((t) => t.id === tabId);
+      return {
+        activeTabId: tabId,
+        selectedClipIds: [],
+        playing: false,
+        playhead: 0,
+        playbackRate: 1,
+        playbackSpeed: next?.playbackSpeed ?? 1,
+      };
+    }),
 
   reorderTabs: (sourceId, targetId) => {
     if (sourceId === targetId) return;
@@ -307,6 +335,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selectedClipIds: [],
       playhead: 0,
       playing: false,
+      playbackRate: 1,
+      playbackSpeed: 1,
     }));
   },
 
@@ -373,6 +403,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPlayhead: (t) => set({ playhead: Math.max(0, t) }),
   setPlaying: (playing) => set({ playing, playbackRate: playing ? get().playbackRate || 1 : 1 }),
   setPlaybackRate: (rate) => set({ playbackRate: rate }),
+  setPlaybackSpeed: (speed) => {
+    if (!isPlaybackSpeed(speed)) return;
+    set((s) => ({
+      playbackSpeed: speed,
+      tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, playbackSpeed: speed } : t)),
+    }));
+  },
   toggleLoop: () => set((s) => ({ loop: !s.loop })),
   toggleScopes: () => set((s) => ({ showScopes: !s.showScopes })),
   setActiveTool: (activeTool) => set({ activeTool }),
@@ -792,6 +829,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setTransform: (clipID, transform) => get().commit((p) => ops.setClipTransform(p, clipID, transform)),
   setAudio: (clipID, patch) => get().commit((p) => ops.setClipAudio(p, clipID, patch)),
+  setClipsRecording: (clipIDs, recording) => {
+    const ids = new Set(clipIDs);
+    const value = recording > 0 ? recording : undefined;
+    get().commit((p) => {
+      let changed = false;
+      const clips = p.clips.map((c) => {
+        if (!ids.has(c.id) || c.kind !== 'audio' || c.recording === value) return c;
+        changed = true;
+        const next = { ...c };
+        if (value === undefined) delete next.recording;
+        else next.recording = value;
+        return next;
+      });
+      return changed ? { ...p, clips } : p;
+    });
+  },
   setEq: (clipID, patch) => get().commit((p) => ops.setClipEQ(p, clipID, patch)),
   setTransition: (clipID, transition) => get().commit((p) => ops.setClipTransition(p, clipID, transition)),
   setTitleStyle: (clipID, patch) => get().commit((p) => ops.setClipTitleStyle(p, clipID, patch)),
@@ -973,6 +1026,8 @@ export async function handleMcpCommandFromMain(
           selectedClipIds: [],
           playhead: 0,
           playing: false,
+          playbackRate: 1,
+          playbackSpeed: 1,
         }));
         return { ...summarizeTab(), project: newProject };
       }
@@ -991,6 +1046,8 @@ export async function handleMcpCommandFromMain(
         selectedClipIds: [],
         playhead: 0,
         playing: false,
+        playbackRate: 1,
+        playbackSpeed: 1,
       }));
       return { ...summarizeTab(), project: newProject };
     }

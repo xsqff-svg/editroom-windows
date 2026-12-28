@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import {
+  AudioRecording,
   Clip,
   ColorGrade,
   ExportOptions,
@@ -18,6 +19,7 @@ import { parseCubeLUT, serializeCubeLUT } from '../src/shared/colorMath';
 import { clipSourceLength, clipSourceTime } from '../src/shared/speedRamp';
 import { blendIsActive, dbToLinear, eqBands, grainIsActive } from '../src/shared/types';
 import { projectDuration } from '../src/shared/timelineOps';
+import { recordingOrdinal } from '../src/shared/recordings';
 
 const execFileAsync = promisify(execFile);
 
@@ -95,14 +97,28 @@ export async function probeMedia(filePath: string, paths = resolveFFmpeg()): Pro
 
   const { stdout } = await execFileAsync(paths.ffprobe, [
     '-v', 'error',
-    '-show_entries', 'format=duration:stream=index,codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate',
+    '-show_entries', 'format=duration:stream=index,codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,channels:stream_tags=title,handler_name',
     '-of', 'json',
     filePath,
   ]);
   const info = JSON.parse(stdout || '{}');
   const streams: Array<Record<string, any>> = info.streams ?? [];
   const vStream = streams.find((s) => s.codec_type === 'video');
-  const aStream = streams.find((s) => s.codec_type === 'audio');
+  const audioStreams = streams.filter((s) => s.codec_type === 'audio');
+  const aStream = audioStreams[0];
+  const audioRecordings: AudioRecording[] = [];
+  audioStreams.forEach((st, ordinal) => {
+    const codec = String(st.codec_name ?? '').toLowerCase();
+    // Spatial audio files expose the same mix twice (AAC + APAC); keep the playable copy only.
+    if (ordinal > 0 && codec === 'apac') return;
+    const title = String(st.tags?.title ?? st.tags?.handler_name ?? '').trim();
+    audioRecordings.push({
+      index: ordinal,
+      codec: codec || undefined,
+      channels: typeof st.channels === 'number' ? st.channels : undefined,
+      title: title || undefined,
+    });
+  });
   const duration = Math.max(0.1, parseFloat(info.format?.duration ?? '0') || 5);
 
   const kind: MediaKind = vStream && !AUDIO_EXTS.has(ext) ? 'video' : 'audio';
@@ -123,9 +139,85 @@ export async function probeMedia(filePath: string, paths = resolveFFmpeg()): Pro
     width: vStream?.width || 1920,
     height: vStream?.height || 1080,
     fps,
-    hasAudio: Boolean(aStream),
+    hasAudio: audioRecordings.length > 0,
     codec: vStream?.codec_name ?? aStream?.codec_name,
+    audioRecordings: audioRecordings.length > 0 ? audioRecordings : undefined,
   };
+}
+
+/**
+ * Dashcams and segmented recorders can write files whose first pictures depend on frames
+ * that are missing: the stream only becomes decodable at the first keyframe. Repair it by
+ * freezing that first good picture over the undecodable lead-in, preserving the file's
+ * own timing (mirrors upstream BrokenStart.swift pictureAsset).
+ */
+export async function ensureBrokenStartRepair(
+  asset: MediaAsset,
+  cacheDir: string,
+  paths = resolveFFmpeg()
+): Promise<string | undefined> {
+  if (asset.kind !== 'video') return undefined;
+  let packets: Array<{ pts_time?: string; flags?: string }> = [];
+  try {
+    const { stdout } = await execFileAsync(
+      paths.ffprobe,
+      [
+        '-v', 'error',
+        '-select_streams', 'v:0',
+        '-read_intervals', '%+30',
+        '-show_entries', 'packet=pts_time,flags',
+        '-of', 'json',
+        asset.path,
+      ],
+      { maxBuffer: 1024 * 1024 * 32 }
+    );
+    packets = JSON.parse(stdout || '{}').packets ?? [];
+  } catch {
+    return undefined;
+  }
+  const usable = packets.filter((p) => Number.isFinite(parseFloat(String(p.pts_time ?? ''))));
+  if (usable.length === 0) return undefined;
+  const first = usable[0];
+  if (String(first.flags ?? '').includes('K')) return undefined;
+  const key = usable.find((p) => String(p.flags ?? '').includes('K'));
+  if (!key) return undefined;
+  const gap = parseFloat(String(key.pts_time)) - parseFloat(String(first.pts_time));
+  if (!(gap > 0.02)) return undefined;
+
+  let stamp = '';
+  try {
+    stamp = String(fs.statSync(asset.path).mtimeMs);
+  } catch {
+    stamp = '0';
+  }
+  const hash = crypto
+    .createHash('sha1')
+    .update(`${asset.path}|${stamp}|broken-start|${gap.toFixed(4)}`)
+    .digest('hex')
+    .slice(0, 16);
+  const outPath = path.join(cacheDir, `repair_${hash}.mp4`);
+  if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) return outPath;
+  fs.mkdirSync(cacheDir, { recursive: true });
+  try {
+    await execFileAsync(
+      paths.ffmpeg,
+      [
+        '-y', '-v', 'error',
+        '-ss', gap.toFixed(4), '-i', asset.path,
+        '-vf',
+        `setpts=PTS-STARTPTS,tpad=start_duration=${gap.toFixed(4)}:start_mode=clone,trim=duration=${Math.max(0.1, asset.duration).toFixed(4)}`,
+        '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
+        '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+        outPath,
+      ],
+      { maxBuffer: 1024 * 1024 * 16 }
+    );
+    if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) return undefined;
+    return outPath;
+  } catch (err) {
+    console.warn(`[editroom] could not repair broken-start video ${asset.path}`, err);
+    return undefined;
+  }
 }
 
 export async function ensurePlayableProxy(
@@ -145,12 +237,65 @@ export async function ensurePlayableProxy(
   const outPath = path.join(cacheDir, `${asset.id}.mp4`);
   if (fs.existsSync(outPath)) return outPath;
 
+  const source = asset.videoRepairPath ?? asset.path;
   const args = browserFriendlyCodec
-    ? ['-y', '-i', asset.path, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath]
-    : ['-y', '-i', asset.path, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath];
+    ? ['-y', '-i', source, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath]
+    : ['-y', '-i', source, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath];
 
   await execFileAsync(paths.ffmpeg, args, { maxBuffer: 1024 * 1024 * 16 });
   return outPath;
+}
+
+/**
+ * Multi-recording files (camera mic + clip-on mic): make an audio-only preview proxy
+ * and waveform for every recording past the first so a clip can switch between them.
+ */
+export async function ensureAudioRecordingProxies(
+  asset: MediaAsset,
+  cacheDir: string,
+  paths = resolveFFmpeg()
+): Promise<void> {
+  const recs = asset.audioRecordings;
+  if (!recs || recs.length < 2 || asset.kind === 'image') return;
+  let stamp = '';
+  try {
+    stamp = String(fs.statSync(asset.path).mtimeMs);
+  } catch {
+    stamp = '0';
+  }
+  fs.mkdirSync(cacheDir, { recursive: true });
+  for (let i = 1; i < recs.length; i++) {
+    const rec = recs[i];
+    if (!rec.proxyPath || !fs.existsSync(rec.proxyPath)) {
+      const key = crypto
+        .createHash('sha1')
+        .update(`${asset.path}|${stamp}|rec${rec.index}`)
+        .digest('hex')
+        .slice(0, 16);
+      const outPath = path.join(cacheDir, `rec_${key}.m4a`);
+      if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
+        try {
+          await execFileAsync(
+            paths.ffmpeg,
+            [
+              '-y', '-v', 'error', '-i', asset.path,
+              '-map', `0:a:${rec.index}`, '-vn',
+              '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+              outPath,
+            ],
+            { maxBuffer: 1024 * 1024 * 16 }
+          );
+        } catch (err) {
+          console.warn(`[editroom] could not extract audio recording ${rec.index} from ${asset.path}`, err);
+          continue;
+        }
+      }
+      rec.proxyPath = outPath;
+    }
+    if (!rec.waveform?.length) {
+      rec.waveform = await extractWaveformPeaks(rec.proxyPath, 40, paths);
+    }
+  }
 }
 
 export async function transcodePreviewProxy(
@@ -190,7 +335,7 @@ export async function extractThumbnailDataUrl(
   const args =
     asset.kind === 'image'
       ? ['-y', '-i', asset.path, '-vf', 'scale=320:-2', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1']
-      : ['-y', '-ss', String(Math.min(timeSec, Math.max(0, asset.duration - 0.1))), '-i', asset.path, '-vf', 'scale=320:-2', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'];
+      : ['-y', '-ss', String(Math.min(timeSec, Math.max(0, asset.duration - 0.1))), '-i', asset.videoRepairPath ?? asset.path, '-vf', 'scale=320:-2', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'];
   try {
     const { stdout } = await execFileAsync(paths.ffmpeg, args, { encoding: 'buffer', maxBuffer: 1024 * 1024 * 8 });
     if (!stdout || stdout.length === 0) return undefined;
@@ -220,7 +365,7 @@ export async function extractFilmstripDataUrl(
       const { stdout } = await execFileAsync(
         paths.ffmpeg,
         [
-          '-y', '-v', 'error', '-i', asset.path,
+          '-y', '-v', 'error', '-i', asset.videoRepairPath ?? asset.path,
           '-vf', `fps=${frames}/${asset.duration},scale=160:-2,setsar=1,tile=${frames}x1`,
           ...jpegArgs,
         ],
@@ -243,7 +388,7 @@ export async function extractFilmstripDataUrl(
           const i = nextIdx++;
           const out = path.join(tmpDir, `f${i}.jpg`);
           await execFileAsync(paths.ffmpeg, [
-            '-y', '-v', 'error', '-ss', times[i].toFixed(3), '-i', asset.path,
+            '-y', '-v', 'error', '-ss', times[i].toFixed(3), '-i', asset.videoRepairPath ?? asset.path,
             '-vf', 'scale=160:-2,setsar=1', '-frames:v', '1', '-q:v', '6', out,
           ]);
           files[i] = out;
@@ -298,7 +443,7 @@ export async function extractContactSheetBase64(
       await execFileAsync(paths.ffmpeg, [
         '-y',
         '-ss', usedTimes[i].toFixed(3),
-        '-i', asset.path,
+        '-i', asset.videoRepairPath ?? asset.path,
         '-vf', 'scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black',
         '-frames:v', '1',
         fPath,
@@ -639,7 +784,8 @@ export function startExportProject(
             chain.push(`fps=${outFps}`, `trim=end_frame=${visFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
           } else {
             const asset = clip.assetID ? assetMap.get(clip.assetID) : undefined;
-            if (!asset || !fs.existsSync(asset.path)) continue;
+            const videoSource = asset ? (asset.videoRepairPath ?? asset.path) : '';
+            if (!asset || !fs.existsSync(videoSource)) continue;
             if (clip.kind === 'image') {
               inputs.push('-loop', '1', '-t', (visDur + 0.2).toFixed(6), '-i', asset.path);
               srcInputIdx = inputIdx++;
@@ -648,11 +794,11 @@ export function startExportProject(
               const s0 = Math.max(0, clipSourceTime(clip, visStart));
               const s1 = Math.max(s0 + 0.03, clipSourceTime(clip, visEnd));
               if (clip.freeze) {
-                inputs.push('-ss', s0.toFixed(6), '-i', asset.path);
+                inputs.push('-ss', s0.toFixed(6), '-i', videoSource);
                 srcInputIdx = inputIdx++;
                 chain.push(`trim=duration=0.1`, `tpad=stop_mode=clone:stop_duration=${(visDur + 0.1).toFixed(6)}`, `fps=${outFps}`, `trim=end_frame=${visFrames}`, 'setpts=PTS-STARTPTS', 'format=rgba');
               } else {
-                inputs.push('-ss', s0.toFixed(6), '-t', ((s1 - s0) + 0.25).toFixed(6), '-i', asset.path);
+                inputs.push('-ss', s0.toFixed(6), '-t', ((s1 - s0) + 0.25).toFixed(6), '-i', videoSource);
                 srcInputIdx = inputIdx++;
                 const avgSpeed = Math.max(0.05, (s1 - s0) / visDur);
                 chain.push(`trim=0:${(s1 - s0 + CUT_TOLERANCE).toFixed(6)}`, 'setpts=PTS-STARTPTS');
@@ -928,7 +1074,9 @@ export function startExportProject(
 
         aChain.push(`adelay=${delayMs}|${delayMs}`, `apad=whole_dur=${exportDur.toFixed(4)}`);
         const label = `[ac_${ai}]`;
-        filterParts.push(`[${aIdx}:a]${aChain.join(',')}${label}`);
+        const streamOrdinal = recordingOrdinal(asset, clip.recording);
+        const streamLabel = streamOrdinal > 0 ? `[${aIdx}:a:${streamOrdinal}]` : `[${aIdx}:a]`;
+        filterParts.push(`${streamLabel}${aChain.join(',')}${label}`);
         audioLabels.push(label);
       }
 

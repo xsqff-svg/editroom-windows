@@ -17,6 +17,8 @@ import { projectDuration } from '../shared/timelineOps';
 import { formatTimecode, parseTimecode } from '../shared/shortcuts';
 import { useI18n } from '../shared/i18n';
 import { loadAllCustomFonts } from '../shared/fonts';
+import { PLAYBACK_SPEEDS, speedLabel } from '../shared/playbackSpeed';
+import { transportHidden } from '../shared/transportFit';
 
 export const compositorSingleton = new WebGLCompositor();
 
@@ -44,6 +46,7 @@ export const PreviewView: React.FC = () => {
   const playhead = useEditorStore((s) => s.playhead);
   const playing = useEditorStore((s) => s.playing);
   const playbackRate = useEditorStore((s) => s.playbackRate);
+  const playbackSpeed = useEditorStore((s) => s.playbackSpeed);
   const loop = useEditorStore((s) => s.loop);
   const showScopes = useEditorStore((s) => s.showScopes);
   const timeStyle = useEditorStore((s) => s.timeStyle);
@@ -54,6 +57,7 @@ export const PreviewView: React.FC = () => {
   const toggleLoop = useEditorStore((s) => s.toggleLoop);
   const toggleScopes = useEditorStore((s) => s.toggleScopes);
   const setMeters = useEditorStore((s) => s.setMeters);
+  const setPlaybackSpeed = useEditorStore((s) => s.setPlaybackSpeed);
 
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -65,6 +69,18 @@ export const PreviewView: React.FC = () => {
   const [editingTc, setEditingTc] = useState(false);
   const [tcDraft, setTcDraft] = useState('');
   const [stageBox, setStageBox] = useState<{ w: number; h: number } | null>(null);
+  const transportRef = useRef<HTMLDivElement | null>(null);
+  const [transportWidth, setTransportWidth] = useState(900);
+
+  useEffect(() => {
+    const el = transportRef.current;
+    if (!el) return;
+    const apply = () => setTransportWidth(el.clientWidth);
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (glCanvasRef.current) {
@@ -144,7 +160,7 @@ export const PreviewView: React.FC = () => {
 
       let nextT = state.playhead;
       if (state.playing) {
-        nextT += dt * (state.playbackRate || 1);
+        nextT += dt * (state.playbackRate || 1) * (state.playbackSpeed || 1);
         if (nextT >= rangeEnd) {
           if (state.loop) {
             nextT = rangeStart;
@@ -163,7 +179,7 @@ export const PreviewView: React.FC = () => {
         proj,
         nextT,
         state.playing,
-        state.playbackRate,
+        (state.playbackRate || 1) * (state.playbackSpeed || 1),
         overlayCanvasRef.current
       );
 
@@ -216,6 +232,14 @@ export const PreviewView: React.FC = () => {
     const parsed = parseTimecode(tcDraft, project.fps);
     if (parsed !== null) setPlayhead(parsed);
   };
+
+  const badgeRate = playing && playbackRate !== 1 ? (playbackRate || 1) * (playbackSpeed || 1) : null;
+  const transportDims = { time: 92, total: 88, info: 118, speed: 64 };
+  const transportHiddenParts = transportHidden(transportWidth, transportDims, {
+    scopes: true,
+    speed: true,
+    extraRight: badgeRate !== null ? 34 : 0,
+  });
 
   return (
     <div
@@ -310,6 +334,9 @@ export const PreviewView: React.FC = () => {
 
       {/* Transport Bar */}
       <div
+        ref={transportRef}
+        data-transport="bar"
+        data-transport-hidden={[...transportHiddenParts].join(',')}
         style={{
           height: 40,
           background: 'var(--er-transport)',
@@ -322,7 +349,7 @@ export const PreviewView: React.FC = () => {
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 160 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexShrink: 0 }}>
           {editingTc ? (
             <input
               autoFocus
@@ -360,29 +387,35 @@ export const PreviewView: React.FC = () => {
               {formatTimecode(playhead, project.fps, timeStyle)}
             </button>
           )}
-          <span style={{ color: 'var(--er-text-faint)', fontFamily: 'Consolas, monospace', fontSize: 11.5 }}>
-            / {formatTimecode(totalDur, project.fps, timeStyle)}
-          </span>
+          {!transportHiddenParts.has('total') && (
+            <span style={{ color: 'var(--er-text-faint)', fontFamily: 'Consolas, monospace', fontSize: 11.5, whiteSpace: 'nowrap' }}>
+              / {formatTimecode(totalDur, project.fps, timeStyle)}
+            </span>
+          )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            onClick={() => setPlayhead(project.inPoint ?? 0)}
-            title={t('prev.goStart')}
-            style={{ padding: 5, color: 'var(--er-text-dim)' }}
-          >
-            <SkipBack size={14} />
-          </button>
-          <button
-            onClick={() => {
-              setPlaying(false);
-              setPlayhead(Math.max(0, playhead - frameStep));
-            }}
-            title={t('prev.prevFrame')}
-            style={{ padding: 5, color: 'var(--er-text-dim)' }}
-          >
-            <ChevronLeft size={15} />
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {!transportHiddenParts.has('edits') && (
+            <button
+              onClick={() => setPlayhead(project.inPoint ?? 0)}
+              title={t('prev.goStart')}
+              style={{ padding: 5, color: 'var(--er-text-dim)' }}
+            >
+              <SkipBack size={14} />
+            </button>
+          )}
+          {!transportHiddenParts.has('frames') && (
+            <button
+              onClick={() => {
+                setPlaying(false);
+                setPlayhead(Math.max(0, playhead - frameStep));
+              }}
+              title={t('prev.prevFrame')}
+              style={{ padding: 5, color: 'var(--er-text-dim)' }}
+            >
+              <ChevronLeft size={15} />
+            </button>
+          )}
           <button
             onClick={() => setPlaying(!playing)}
             title={t('prev.playPause')}
@@ -399,46 +432,81 @@ export const PreviewView: React.FC = () => {
           >
             {playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" style={{ marginLeft: 1 }} />}
           </button>
-          <button
-            onClick={() => {
-              setPlaying(false);
-              setPlayhead(playhead + frameStep);
-            }}
-            title={t('prev.nextFrame')}
-            style={{ padding: 5, color: 'var(--er-text-dim)' }}
-          >
-            <ChevronRight size={15} />
-          </button>
-          <button
-            onClick={() => setPlayhead(project.outPoint ?? totalDur)}
-            title={t('prev.goEnd')}
-            style={{ padding: 5, color: 'var(--er-text-dim)' }}
-          >
-            <SkipForward size={14} />
-          </button>
+          {!transportHiddenParts.has('frames') && (
+            <button
+              onClick={() => {
+                setPlaying(false);
+                setPlayhead(playhead + frameStep);
+              }}
+              title={t('prev.nextFrame')}
+              style={{ padding: 5, color: 'var(--er-text-dim)' }}
+            >
+              <ChevronRight size={15} />
+            </button>
+          )}
+          {!transportHiddenParts.has('edits') && (
+            <button
+              onClick={() => setPlayhead(project.outPoint ?? totalDur)}
+              title={t('prev.goEnd')}
+              style={{ padding: 5, color: 'var(--er-text-dim)' }}
+            >
+              <SkipForward size={14} />
+            </button>
+          )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 160, justifyContent: 'flex-end' }}>
-          {playing && playbackRate !== 1 && (
-            <span style={{ fontSize: 11, color: 'var(--er-accent)', fontWeight: 600 }}>{playbackRate}×</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexShrink: 0, justifyContent: 'flex-end' }}>
+          {badgeRate !== null && !transportHiddenParts.has('meters') && (
+            <span style={{ fontSize: 11, color: 'var(--er-accent)', fontWeight: 600, whiteSpace: 'nowrap' }}>{speedLabel(badgeRate)}</span>
           )}
-          <span style={{ fontSize: 11, color: 'var(--er-text-faint)' }}>
-            {project.width}×{project.height} · {project.fps}fps
-          </span>
-          <button
-            onClick={toggleScopes}
-            title={t('prev.scopes')}
-            style={{ padding: 4, color: showScopes ? 'var(--er-accent)' : 'var(--er-text-dim)' }}
-          >
-            <ScopesIcon />
-          </button>
-          <button
-            onClick={toggleLoop}
-            title={t('prev.loop')}
-            style={{ padding: 4, color: loop ? 'var(--er-accent)' : 'var(--er-text-dim)' }}
-          >
-            <Repeat size={14} />
-          </button>
+          {!transportHiddenParts.has('speed') && (
+            <select
+              data-speed-select="true"
+              aria-label={t('prev.speed')}
+              title={t('prev.speed')}
+              value={String(playbackSpeed)}
+              onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
+              style={{
+                background: 'var(--er-field)',
+                border: '1px solid var(--er-stroke)',
+                borderRadius: 5,
+                padding: '2px 4px',
+                height: 24,
+                fontSize: 11,
+                fontFamily: 'Consolas, monospace',
+                color: playbackSpeed !== 1 ? 'var(--er-accent)' : 'var(--er-text-dim)',
+              }}
+            >
+              {PLAYBACK_SPEEDS.map((speed) => (
+                <option key={speed} value={String(speed)} style={{ background: '#181818' }}>
+                  {speedLabel(speed)}
+                </option>
+              ))}
+            </select>
+          )}
+          {!transportHiddenParts.has('zoom') && (
+            <span style={{ fontSize: 11, color: 'var(--er-text-faint)', whiteSpace: 'nowrap' }}>
+              {project.width}×{project.height} · {project.fps}fps
+            </span>
+          )}
+          {!transportHiddenParts.has('scopes') && (
+            <button
+              onClick={toggleScopes}
+              title={t('prev.scopes')}
+              style={{ padding: 4, color: showScopes ? 'var(--er-accent)' : 'var(--er-text-dim)' }}
+            >
+              <ScopesIcon />
+            </button>
+          )}
+          {!transportHiddenParts.has('loop') && (
+            <button
+              onClick={toggleLoop}
+              title={`${t('prev.loop')} (Shift+L)`}
+              style={{ padding: 4, color: loop ? 'var(--er-accent)' : 'var(--er-text-dim)' }}
+            >
+              <Repeat size={14} />
+            </button>
+          )}
           <button
             onClick={() => stageRef.current?.requestFullscreen?.()}
             title={t('prev.fullscreen')}

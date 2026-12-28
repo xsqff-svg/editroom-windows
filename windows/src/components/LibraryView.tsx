@@ -219,12 +219,15 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
       }}
       style={{
         width,
+        minWidth: 0,
+        maxWidth: '100%',
         background: 'var(--er-panel)',
         borderRight: '1px solid var(--er-stroke)',
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
         position: 'relative',
+        overflow: 'hidden',
       }}
     >
       {/* Header */}
@@ -307,7 +310,7 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
       )}
 
       {/* Asset List */}
-      <div style={{ flex: 1, overflowY: 'auto', scrollbarGutter: 'stable', padding: '2px 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ flex: 1, minWidth: 0, maxWidth: '100%', overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable', padding: '2px 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
         {filtered.length === 0 ? (
           <div
             onClick={handlePickFiles}
@@ -345,6 +348,9 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 6,
+                minWidth: 0,
+                maxWidth: '100%',
+                boxSizing: 'border-box',
                 cursor: 'grab',
               }}
             >
@@ -428,7 +434,7 @@ export const LibraryView: React.FC<{ width: number }> = ({ width }) => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, minWidth: 0, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {missing && (
                     <button

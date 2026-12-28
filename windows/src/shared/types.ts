@@ -228,6 +228,8 @@ export interface Clip {
   captioned?: boolean;
   grain?: FilmGrain;
   blend?: ClipBlend;
+  /** Which of the file's audio recordings a sound clip plays (index into asset.audioRecordings); undefined is the first. */
+  recording?: number;
 }
 
 export type MediaKind = 'video' | 'audio' | 'image';
@@ -258,6 +260,18 @@ export interface Transcript {
   segments: TranscriptSegment[];
 }
 
+export interface AudioRecording {
+  /** Ordinal among the file's audio streams (for ffmpeg's 0:a:N selector). */
+  index: number;
+  codec?: string;
+  channels?: number;
+  /** Stream title/handler name when the file gives one. */
+  title?: string;
+  /** Audio-only preview proxy for recordings past the first (created at import). */
+  proxyPath?: string;
+  waveform?: number[];
+}
+
 export interface MediaAsset {
   id: string;
   path: string;
@@ -281,6 +295,10 @@ export interface MediaAsset {
   notes?: string;
   /** Keywords produced by visual content tagging (see tag_media MCP tool). Searched by search_media(shows=...). */
   contentTags?: string[];
+  /** Every playable audio recording in the file (camera mic, clip-on mic...); more than one enables Recording choice. */
+  audioRecordings?: AudioRecording[];
+  /** Video-only repaired copy for files whose first decodable picture is after time zero. */
+  videoRepairPath?: string;
 }
 
 export type MarkerTint = 'yellow' | 'red' | 'blue' | 'green' | 'purple';

@@ -19,6 +19,7 @@ import {
 import { ColorWheel } from './ColorWheel';
 import { I18nKey, useI18n } from '../shared/i18n';
 import { FontCatalog, ensureFontFamilyLoaded, getFontCatalog, invalidateFontCatalog, loadCustomFont } from '../shared/fonts';
+import { clampRecordingIndex } from '../shared/recordings';
 
 const Section: React.FC<{ title: string; right?: React.ReactNode; children: React.ReactNode }> = ({
   title,
@@ -183,6 +184,7 @@ export const InspectorView: React.FC = () => {
   const copyGrade = useEditorStore((s) => s.copyGrade);
   const pasteGrade = useEditorStore((s) => s.pasteGrade);
   const setAudio = useEditorStore((s) => s.setAudio);
+  const setClipsRecording = useEditorStore((s) => s.setClipsRecording);
   const setEq = useEditorStore((s) => s.setEq);
   const detachAudio = useEditorStore((s) => s.detachAudio);
   const setTransition = useEditorStore((s) => s.setTransition);
@@ -194,6 +196,13 @@ export const InspectorView: React.FC = () => {
   const importTranscriptCues = useEditorStore((s) => s.importTranscriptCues);
 
   const clip = project.clips.find((c) => c.id === selectedIds[0]);
+  const audioAsset = clip?.kind === 'audio' && clip.assetID ? project.assets.find((a) => a.id === clip.assetID) : undefined;
+  const recordings = audioAsset?.audioRecordings ?? [];
+  const recordingIndex = clampRecordingIndex(audioAsset, clip?.recording);
+  const recordingsHaveUniqueTitles =
+    recordings.length > 0 &&
+    recordings.every((r) => Boolean(r.title)) &&
+    new Set(recordings.map((r) => r.title)).size === recordings.length;
 
   const [fontCatalog, setFontCatalog] = useState<FontCatalog | null>(null);
   const [fontMsg, setFontMsg] = useState<string | null>(null);
@@ -1203,6 +1212,41 @@ export const InspectorView: React.FC = () => {
           </div>
         }
       >
+        {clip.kind === 'audio' && recordings.length > 1 && (
+          <div data-recording-row="true" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 11, color: 'var(--er-text-dim)' }}>{t('ins.recording')}</span>
+            <select
+              data-recording-select="true"
+              value={String(recordingIndex)}
+              onChange={(e) => {
+                const next = parseInt(e.target.value, 10) || 0;
+                const targets = selectedIds.filter((id) => {
+                  const c = project.clips.find((x) => x.id === id);
+                  return c?.kind === 'audio' && c.assetID === audioAsset?.id;
+                });
+                setClipsRecording(targets, next);
+              }}
+              style={{
+                flex: 1,
+                maxWidth: 180,
+                background: 'var(--er-field)',
+                border: '1px solid var(--er-stroke)',
+                borderRadius: 5,
+                padding: '3px 6px',
+                fontSize: 11,
+              }}
+            >
+              {recordings.map((rec, i) => (
+                <option key={rec.index} value={String(i)} style={{ background: '#181818' }}>
+                  {recordingsHaveUniqueTitles && rec.title
+                    ? rec.title
+                    : t('ins.recordingN').replace('{n}', String(i + 1))}
+                  {rec.channels ? ` · ${rec.channels}ch` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {clip.kind === 'audio' && (
           <SliderRow
             label={t('ins.gain')}

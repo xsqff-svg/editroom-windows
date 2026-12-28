@@ -11,6 +11,8 @@ import { analyzeFileBeats } from './audioAnalysis';
 import {
   detectHardwareEncoder,
   ensurePlayableProxy,
+  ensureAudioRecordingProxies,
+  ensureBrokenStartRepair,
   extractContactSheetBase64,
   extractThumbnailDataUrl,
   extractFilmstripDataUrl,
@@ -521,7 +523,13 @@ if (process.argv.includes('--mcp')) {
     for (const f of files) {
       try {
         const asset = await probeMedia(f, ff);
+        const repair = await ensureBrokenStartRepair(asset, cacheDir, ff);
+        if (repair) asset.videoRepairPath = repair;
         asset.playablePath = await ensurePlayableProxy(asset, cacheDir, ff);
+        if (repair) {
+          if (!asset.playablePath) asset.playablePath = repair;
+          if (asset.audioRecordings?.length) asset.audioRecordings[0].proxyPath = asset.path;
+        }
         const [thumb, strip] = await Promise.all([
           extractThumbnailDataUrl(asset, Math.min(0.5, asset.duration * 0.2), ff),
           extractFilmstripDataUrl(asset, ff),
@@ -532,7 +540,8 @@ if (process.argv.includes('--mcp')) {
           asset.filmstripFrames = strip.frames;
         }
         if (asset.hasAudio || asset.kind === 'audio') {
-          asset.waveform = await extractWaveformPeaks(asset.playablePath ?? asset.path, 40, ff);
+          asset.waveform = await extractWaveformPeaks(asset.path, 40, ff);
+          await ensureAudioRecordingProxies(asset, cacheDir, ff);
         }
         imported.push(asset);
       } catch (err) {

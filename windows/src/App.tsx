@@ -92,6 +92,9 @@ export const App: React.FC = () => {
         case 'jumpForward':
           state.setPlayhead(state.playhead + 1);
           break;
+        case 'loop':
+          state.toggleLoop();
+          break;
         case 'goToStart':
           state.setPlayhead(proj.inPoint ?? 0);
           break;

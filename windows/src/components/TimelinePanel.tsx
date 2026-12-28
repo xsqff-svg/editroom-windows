@@ -23,6 +23,7 @@ import { canJoin, getClipName, projectDuration, snapFrame } from '../shared/time
 import { formatTimecode } from '../shared/shortcuts';
 import { useI18n } from '../shared/i18n';
 import { clipPlaybackSourceTime } from '../shared/speedRamp';
+import { clampRecordingIndex } from '../shared/recordings';
 
 const RULER_H = 26;
 const TRACK_H = 54;
@@ -863,9 +864,12 @@ export const TimelinePanel: React.FC<{ height: number }> = ({ height }) => {
                           padding: '4px 7px',
                         }}
                       >
-                        {clip.kind === 'audio' && asset?.waveform && (
-                          <WaveformMini peaks={asset.waveform} width={width} height={TRACK_H - 8} />
-                        )}
+                        {clip.kind === 'audio' && (() => {
+                          const peaks =
+                            asset?.audioRecordings?.[clampRecordingIndex(asset, clip.recording)]?.waveform ??
+                            asset?.waveform;
+                          return peaks ? <WaveformMini peaks={peaks} width={width} height={TRACK_H - 8} /> : null;
+                        })()}
                         {(clip.kind === 'video' || clip.kind === 'image') && asset && (
                           <Filmstrip clip={clip} asset={asset} width={width} pxPerSec={pxPerSec} />
                         )}

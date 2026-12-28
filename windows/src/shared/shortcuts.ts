@@ -16,6 +16,7 @@ export const DEFAULT_SHORTCUTS: ShortcutDef[] = [
   { id: 'stepForward', label: 'Next Frame', defaultKey: 'ArrowRight', category: 'Playback' },
   { id: 'jumpBack', label: 'Jump Back 1s', defaultKey: 'Shift+ArrowLeft', category: 'Playback' },
   { id: 'jumpForward', label: 'Jump Forward 1s', defaultKey: 'Shift+ArrowRight', category: 'Playback' },
+  { id: 'loop', label: 'Loop Playback', defaultKey: 'Shift+L', category: 'Playback' },
   { id: 'goToStart', label: 'Go to Start', defaultKey: 'Home', category: 'Playback' },
   { id: 'goToEnd', label: 'Go to End', defaultKey: 'End', category: 'Playback' },
   { id: 'selectTool', label: 'Select Tool', defaultKey: 'V', category: 'Tools' },

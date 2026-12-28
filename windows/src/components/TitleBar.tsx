@@ -34,6 +34,10 @@ export const TitleBar: React.FC = () => {
   return (
     <div
       className="er-drag-region"
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, input, select, .er-no-drag')) return;
+        window.editroom?.windowControl('maximize');
+      }}
       style={{
         height: 38,
         background: 'var(--er-panel)',

@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **50**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、Join Clips 合并片段、全轨 Ripple Delete / `insert_gap` / 带 `ripple` 的 `trim_clip`、标记名自适应截断与拖动着色时间读数、媒体库稳定滚动条槽位、设置页依赖自检，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **50**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、Join Clips 合并片段、全轨 Ripple Delete / `insert_gap` / 带 `ripple` 的 `trim_clip`、标记名自适应截断与拖动着色时间读数、媒体库稳定滚动条槽位、设置页依赖自检、原版 v1.7/v1.7.1 的多录音来源切换（同一文件多条麦克风录音可在检查器选择，预览/导出/波形同步）、双击标题栏最大化/还原、窄窗口播放条自适应折叠、0.5×–2× 播放速度、坏起点视频的缩略图/预览/导出修复，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-24 同步原版 12-24 的 Join Clips、全轨波纹编辑、`insert_gap` / ripple trim 与标记改进 + v1.4–v1.5.1 / 1.3.7–1.3.12 / main 12-21 全部功能后的重新打包版）：aed5282e5e044e1bc08cc22c14d12dfbffc95c437528949d139e41511ad31379
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-28 同步原版 v1.7/v1.7.1 的多录音选择、标题栏双击缩放、窄窗口播放条、0.5×–2× 播放速度与坏起点视频修复 + 2026-12-24 及之前全部功能后的重新打包版）：bd7550dd96036e803f57e335ef81b833ea979f6aa36ce7e992157bcecba3dad9
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -178,6 +178,16 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
   - 拖动标记时在旗标旁显示时间码读数，背景使用标记自身颜色（黄 `#F2B33D` / 红 `#F0503C` / 蓝 `#5B9BF0` / 绿 `#6CC08B` / 紫 `#B07CF0`），文字深色；播放头读数保持橙色。
 - **媒体库**：资源列表设置 `scrollbar-gutter: stable` 为滚动条固定预留空间（对应原版修复滚动条出现/消失与缩略图互相挤压导致的 SwiftUI 布局循环崩溃；Windows 的 flex 列表本身无该循环）。
 - **验证**：`typecheck` 通过；`vitest` **14 文件 / 41 测试通过**（新增 `tests/upstream1224.test.ts` 6 个测试：全轨 insert_gap/remove_range、ripple trim 拉长/缩短/改起点、ripple delete 各分支、Join Clips 还原与 8 种拒绝、split 清转场；`mcpServer.test.ts` 断言 50 工具含 `insert_gap`）。dev 与安装版实测：MCP 50 工具；insert_gap 在 4 条轨道开洞并切分跨界片段、remove_range 还原；`delete_clips ripple` 把后续标题从 9s 带到 5s 而音乐不动；`trim_clip {end:6,ripple:true}` 把标题 5–6 推到 7–8；Split→选中→Join 还原 0–6；标记名长文本截断（scrollWidth 451→视宽 46）而短名称完整、点击名称只动播放头、真实拖动旗标 1s→1.933s 且读数背景为 `rgb(240,80,60)`、松开即消失；安装版 smoke 50 工具、Join 与标记复测通过。
+
+### 4.6 同步原版 v1.7 / v1.7.1（2026-12-28）
+
+- **多录音来源（`cc4aea5`）**：导入时 `ffprobe` 读取文件内全部音频流，`MediaAsset.audioRecordings` 记录流序号、编码、声道与标题（跳过 iPhone 空间音频的重复 APAC 轨）；第 2 条及之后的录音在导入时生成音频预览代理（`rec_*.m4a`）与独立波形。选中音频 clip 后检查器出现「录音来源」下拉框（标题互不重复时显示如 `Camera` / `Lapel`，否则显示「录音 1 / 录音 2」），切换即改 `clip.recording`：预览使用对应录音代理（每素材+录音独立音频槽，解决带声音视频的链接音频此前共用静音 video 槽的问题）、时间线显示该录音波形、FFmpeg 导出用 `0:a:N` 映射所选录音。设置随工程 JSON 保存。
+- **双击标题栏缩放（`3b4e01a`）**：双击标题栏空白区域切换最大化/还原；双击按钮、输入框、标签页等控件不触发。CDP 实测窗口 1480×900 → 1920×1050 → 1480×900。
+- **窄窗口播放条不再重叠（`9d83b61`）**：播放条用 `ResizeObserver` 取实际宽度，按「总时长 → 示波器 → 变速徽标 → 首尾跳转 → 循环 → 分辨率/帧率 → 逐帧按钮 → 速度」顺序依次折叠（`src/shared/transportFit.ts` 纯函数），时间码、播放、全屏始终保留；循环新增 `Shift+L` 快捷键。实测窗口缩到 1080 宽（播放条 528px）剩余控件不重叠，速度选择仍可见。
+- **播放速度（`cb943db`）**：传输栏新增 `0.5× / 1× / 1.25× / 1.5× / 2×` 选择，与 JKL 穿梭相乘；暂停后速度保留，每个标签页独立记忆，新标签/新工程回到 1×。实测 2× 与 0.5× 播放推进及新标签页重置/切回恢复。
+- **媒体面板内容随宽度收缩（`16d7ade`）**：媒体列表与卡片补 `min-width:0`、`max-width:100%`、`overflow:hidden`，文件行可收缩换行；拖窄到 190px 时列表无横向溢出（scrollWidth=clientWidth=182，卡片 166px）。
+- **坏起点视频修复（`89b43e6`）**：对首包不是关键帧的文件（行车记录仪/分段录制首帧损坏或流中途开始），`ffprobe` 找首个关键帧与文件起点的时间差，生成视频修复代理：用该首个可解码画面冻结填满开头缺口、保持原时长与时间基准；缩略图、胶片条、预览、导出（含倒放）统一使用修复代理，音频仍走原文件/录音代理。对正常文件不触发。实测首帧+导出时长完整、倒放导出成功，修复后缩略图 10KB+ 且预览首帧平均亮度 124（非黑）。
+- **验证**：`typecheck` 通过；`vitest` **15 文件 / 46 测试通过**（新增 `tests/upstream1228.test.ts`：速度标签、播放条折叠序列、录音索引、双录音探测/代理/波形、录音 0 与 1 导出响度对比（-17.2 dB vs -91 dB）、坏起点缩略图/正向与倒放导出）；dev 与安装版实测多录音下拉（Camera/Lapel）、切换后预览音频 src 指向 `rec_*.m4a` / 原文件、导出录音 1 静音而录音 0 有声音、坏起点预览与缩略图非黑、安装版 smoke 50 工具。
 
 ### 5. 音频效果
 
