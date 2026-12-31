@@ -10,7 +10,7 @@
 > 2. Windows 复刻：[liyujinyu/Editroom-Windows](https://github.com/liyujinyu/Editroom-Windows) — MIT，© 2026 liyujinyu & Contributors  
 > 3. 本仓库（fork 自 2）：[GitHub](https://github.com/xsqff-svg/editroom-windows) · [Gitee](https://gitee.com/aineil/editroom-windows) — MIT，© 2026 AINeil contributors
 >
-> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **50**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、Join Clips 合并片段、全轨 Ripple Delete / `insert_gap` / 带 `ripple` 的 `trim_clip`、标记名自适应截断与拖动着色时间读数、媒体库稳定滚动条槽位、设置页依赖自检、原版 v1.7/v1.7.1 的多录音来源切换（同一文件多条麦克风录音可在检查器选择，预览/导出/波形同步）、双击标题栏最大化/还原、窄窗口播放条自适应折叠、0.5×–2× 播放速度、坏起点视频的缩略图/预览/导出修复，并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
+> 在 2 的基础上新增「AI 自动剪辑」全链路：MCP 工具 40 → **50**（`tag_media` 画面内容打标、`search_media` 按内容检索、`set_eq` 三段 EQ、`even_audio_levels` EBU R128 响度均衡、`separate_vocals` Demucs 人声分离、`list_fonts` 字体列表 / 标题样式支持系统字体、斜体、描边、阴影、字间距与自定义 `.ttf/.otf` 字体导入、`set_effects` 胶片颗粒 Grain 与 18 种 Blend 混合模式、`remove_range` 删除并闭合一段区间），并同步原版 1.3.7–1.3.12 的多选倒放/整组倒放、按节复制粘贴单个效果、悬停一键移除效果、标签拖拽排序、缺文件同路径重导入就地刷新、缺失媒体离线红标与「重新定位」（重连后自动重连同目录其它缺失文件）、倒放预览时间映射与倒放音频预览修复、裁剪播放稳定性与播放头交接、29.97/23.976 等分数帧率切点防黑帧、标题编辑光标修复、时间线胶片条缩略图（沿片段平铺不同时间点静帧）、均衡器完整预设与字幕字体/字间距/对齐/阴影。、MCP 项目管理（`new_project` / `open_project` / `save_project`）、标签页切换保护与覆盖片段报告、带声音视频自动避让已占用音轨、预览器旁可开关的 **Video Scopes（波形图 / RGB 分量图 / 矢量示波器）**、预览声音错误自动重试与声轨重建、Join Clips 合并片段、全轨 Ripple Delete / `insert_gap` / 带 `ripple` 的 `trim_clip`、标记名自适应截断与拖动着色时间读数、媒体库稳定滚动条槽位、设置页依赖自检、原版 v1.7/v1.7.1 的多录音来源切换（同一文件多条麦克风录音可在检查器选择，预览/导出/波形同步）、双击标题栏最大化/还原、窄窗口播放条自适应折叠、0.5×–2× 播放速度、坏起点视频的缩略图/预览/导出修复、原版 v1.7.2 的适配画幅边缘合成修复（接近铺满的片段露出的行/列显示下层轨道或黑底，循环与多轨叠加不再露出旧帧），并产出演示片。详细改动见 [`FORK-NOTES.md`](./FORK-NOTES.md)，MCP 用法见 [`MAGIC-HERMES.md`](./MAGIC-HERMES.md)。
 
 ---
 
@@ -37,7 +37,7 @@
 | GitHub Releases | <https://github.com/xsqff-svg/editroom-windows/releases/latest> |
 | 源码 | GitHub <https://github.com/xsqff-svg/editroom-windows> · Gitee <https://gitee.com/aineil/editroom-windows> |
 
-SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-28 同步原版 v1.7/v1.7.1 的多录音选择、标题栏双击缩放、窄窗口播放条、0.5×–2× 播放速度与坏起点视频修复 + 2026-12-24 及之前全部功能后的重新打包版）：bd7550dd96036e803f57e335ef81b833ea979f6aa36ce7e992157bcecba3dad9
+SHA-256（`Editroom-Windows-Setup-1.0.0.exe`，2026-12-31 同步原版 v1.7.2 的适配画幅边缘合成修复（含 v1.7/v1.7.1 的多录音选择、标题栏双击缩放、窄窗口播放条、0.5×–2× 播放速度与坏起点视频修复）+ 2026-12-24 及之前全部功能后的重新打包版）：f1857d8783fbb6d16603dc666658c2815ec29f3319d5ee22d33cbd542035a0fc
 
 > **前置依赖提示**：软件通过系统调用本机 `FFmpeg` / `ffprobe` 进行宽格式解码、波形提取与视频导出。请确保已安装 FFmpeg 并加入系统 `PATH`（或在软件内 **设置 › 通用设置** 手动指定 `ffmpeg.exe` 路径）。
 > Windows 可快速通过命令安装：`winget install Gyan.FFmpeg`
@@ -188,6 +188,13 @@ node scripts/mcp_call.mjs remove_range '{"start":1.5,"end":2.5}'
 - **媒体面板内容随宽度收缩（`16d7ade`）**：媒体列表与卡片补 `min-width:0`、`max-width:100%`、`overflow:hidden`，文件行可收缩换行；拖窄到 190px 时列表无横向溢出（scrollWidth=clientWidth=182，卡片 166px）。
 - **坏起点视频修复（`89b43e6`）**：对首包不是关键帧的文件（行车记录仪/分段录制首帧损坏或流中途开始），`ffprobe` 找首个关键帧与文件起点的时间差，生成视频修复代理：用该首个可解码画面冻结填满开头缺口、保持原时长与时间基准；缩略图、胶片条、预览、导出（含倒放）统一使用修复代理，音频仍走原文件/录音代理。对正常文件不触发。实测首帧+导出时长完整、倒放导出成功，修复后缩略图 10KB+ 且预览首帧平均亮度 124（非黑）。
 - **验证**：`typecheck` 通过；`vitest` **15 文件 / 46 测试通过**（新增 `tests/upstream1228.test.ts`：速度标签、播放条折叠序列、录音索引、双录音探测/代理/波形、录音 0 与 1 导出响度对比（-17.2 dB vs -91 dB）、坏起点缩略图/正向与倒放导出）；dev 与安装版实测多录音下拉（Camera/Lapel）、切换后预览音频 src 指向 `rec_*.m4a` / 原文件、导出录音 1 静音而录音 0 有声音、坏起点预览与缩略图非黑、安装版 smoke 50 工具。
+
+### 4.7 同步原版 v1.7.2（2026-12-31）
+
+- **适配画幅边缘闪烁（`37034d4`）**：原版修掉了「按素材宽高比近似判断铺满画布」的遮挡剔除与缓冲复用——宽度比画布大 0.4% 左右的片段虽然被当成满幅，实际缩放后仍会露出 1–2 像素行/列，循环播放时会看到缓冲区里的上一帧。Windows 预览合成器本身不裁剪下层轨道，但 ping-pong FBO 在目标缓冲上只绘制片段覆盖区域，露出区域此前是清屏黑（两轨）或上一轮 FBO 内容（三轨以上），并非下层画面。
+  - 新增 `src/shared/canvasCoverage.ts` 的 `layerCoversCanvas()`：用解码帧的实际尺寸算出行列缩放，只有四边形在 X/Y 两侧都达到 `1 + 2*|offset|` 才算铺满；不再按比例容差猜测。
+  - `WebGLCompositor.drawVisualClip()` 对未铺满的层先用 `blitFramebuffer` 把底层（或已清空的黑底）复制到目标 FBO 再绘制片段，露出的行/列显示下层轨道或黑底；铺满的层仍直接整幅覆盖。
+- **验证**：`typecheck` 通过；`vitest` **16 文件 / 49 测试通过**（新增 `tests/upstreamV172.test.ts` 3 测试：完全匹配覆盖、1282×718 / 1276×720 近似匹配不覆盖、缩放+位移覆盖判定）。CDP 实测：1282×718 白片叠 1280×720 蓝底，修复前上下各 1–2 行像素为黑 `[0,0,0,255]`，修复后为蓝 `[0,15,255,255]`；1276×720 白片叠蓝底时左右列显示蓝底；开启循环（`Shift+L`）播放并跨循环采样 118 帧（40ms 间隔），白片出现 21 帧，露边区域全部为底层蓝色，无旧帧/黑边；三轨（蓝→红→窄白）露出区域显示中间层红色 `[255,24,0,255]`；隐藏下层后露出区域回到黑色。安装版 smoke 50 工具，安装包 SHA-256 `f1857d8783fbb6d16603dc666658c2815ec29f3319d5ee22d33cbd542035a0fc`（94,145,954 B）。
 
 ### 5. 音频效果
 

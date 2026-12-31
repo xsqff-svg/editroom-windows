@@ -198,3 +198,15 @@
   - **坏起点修复**：`ensureBrokenStartRepair` 读 `ffprobe packet=pts_time,flags`（前 30s），首包无 `K` 且找到后续关键帧时 `gap=keyPts-firstPts`，用 `setpts=PTS-STARTPTS,tpad=start_duration=gap:start_mode=clone,trim=duration=duration` 生成 `cache/repair_<hash>.mp4`（`-an` libx264）；`MediaAsset.videoRepairPath` 记录；`main.ts` 修复后若 `playablePath` 缺失则设为修复代理，并给第 1 条录音 `proxyPath=原文件` 保证预览音频不走无音轨的视频代理；缩略图、胶片条、接触印样、导出（视频输入与倒放）改用 `videoRepairPath ?? path`；无音频的 `broken.ts` 不添加音频 clip。
 - **验证**：`typecheck` 通过；`vitest` **15 文件 / 46 测试通过**（新增 `tests/upstream1228.test.ts` 5 测试）。dev 实测：导入 `dual.mp4`（双 AAC 录音 Camera/Lapel）检查器下拉显示两项；选 Lapel 后预览音频元素 src 为 `rec_6150d0609627da9a.m4a`、选 Camera 为 `dual.mp4`，两者均创建独立未静音 audio 元素；通过 UI 选中后 MCP export 分别导出：Camera 版 max_volume **-17.2 dB**、Lapel 版 **-91.0 dB**（静音第二录取音），总时长 3.467s 包含坏起点视频段；坏起点 `broken.ts` 导入后缓存生成 `repair_0685429cfcafce18.mp4`，库缩略图 dataURL 长 11055（另一素材 10667），seek 0.05 预览 WebGL 画布平均亮度 124.4（非黑），正向导出时长 1.967s，倒放导出测试通过。CDP 实测：标题栏双击 1480×900→1920×1050→1480×900；1080 窗口播放条宽 528px 时隐藏 `total,scopes,meters,edits`，剩余控件区间无重叠且速度选择可见；速度 2× 播完约 3.45s、0.5× 墙钟 1.2s 推进 0.826s，新标签页速度回 1、切回旧标签恢复 0.5；媒体面板拖到 190px 时列表 `scrollWidth=clientWidth=182`、卡片 166px 无溢出；安装版（D:\Editroom）启动 smoke 50 工具，导入 `dual.mp4` 后检查器出现 `Camera · 1ch / Lapel · 1ch`。
 - **打包**：`npm run package:win` 首次 makensis 报 `Can't open output file`（旧安装包/杀软瞬时占用），等待 5s 删除旧 exe 与 `dist/win-unpacked` 重跑成功。产物 `windows/dist/Editroom-Windows-Setup-1.0.0.exe` **94,145,321 B**，sha256 `bd7550dd96036e803f57e335ef81b833ea979f6aa36ce7e992157bcecba3dad9`；静默安装 `D:\Editroom` 成功；安装版 smoke 50 工具。
+
+## 同步原版 v1.7.2（2026-12-31）
+
+- **上游提交**：`37034d4`（重新装配合成：按解码帧实际尺寸判断铺满，未铺满时露出的行/列必须显示下层轨道或黑底，避免复用缓冲区露出旧帧；`8801c94` / `34eefa7` 仅为版本号与更新 feed，不移植）。
+- **Windows 对应实现**：
+  - 新增 `windows/src/shared/canvasCoverage.ts`：`layerCoversCanvas(scaleX, scaleY, offsetX, offsetY)` 按顶点着色器的四边形覆盖范围判断是否铺满（`scaleX >= 1 + 2*|offsetX|` 且 Y 同理），不再按素材宽高比的 0.5% 容差猜测；解码帧实际尺寸用于 aspectScale（视频取 `videoWidth/videoHeight`，图片取 natural 尺寸）。
+  - `windows/src/engine/WebGLCompositor.ts`：`drawVisualClip` 增加 `baseFbo` 参数；`coversCanvas=false` 时在绘制前用 `blitFramebuffer` 把 base FBO（下层合成结果，或每帧清黑后的 scene0）复制到目标 ping-pong FBO，再绘制当前层。修复了 Windows 预览原有的等价缺陷：两轨时接近满幅的片段露出区域是清屏黑而非下层，三轨以上时目标 FBO 保留的是上上层的旧内容。完全铺满的层仍走原快速路径。
+  - 无导出改动（FFmpeg 输出天然带底层/黑底）。
+- **验证**：`typecheck` 通过；`vitest` **16 文件 / 49 测试通过**（新增 `tests/upstreamV172.test.ts` 3 测试）。
+  - CDP 实测（dev）：1280×720 工程，V1 蓝底 + V2 1282×718 白片，seek 0.2s，修复前 top/bot 边缘 `[0,0,0,255]`，修复后 `[0,15,255,255]`；开启循环（Shift+L）播放 4.7s 采样 118 帧（约 40ms 间隔），白片出现 21 帧、跨过 4s 循环点，所有采样边缘均为蓝色、无黑边/旧帧（`black/non-blue edge samples: 0`）。
+  - 安装版实测（`D:\Editroom`，启动 smoke 50 工具）：1276×720 白片叠蓝底时左右边缘为蓝 `[0,15,255,255]`；三轨蓝(V1)→红(V2)→1276×720 白(V3) 时露出列为红色 `[255,24,0,255]`；隐藏下层后露出列为黑色 `[0,0,0,255]`。
+- **打包**：`npm run package:win` 成功（构建日志末尾临时目录清理 EBUSY 警告不影响产物）。产物 `windows/dist/Editroom-Windows-Setup-1.0.0.exe` **94,145,954 B**，sha256 `f1857d8783fbb6d16603dc666658c2815ec29f3319d5ee22d33cbd542035a0fc`；静默安装 `D:\Editroom` 成功。

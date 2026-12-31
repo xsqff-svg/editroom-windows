@@ -3,6 +3,7 @@ import { CubeLUT, GRADE_CUBE_DIMENSION, bakeGradeCube, parseCubeLUT } from '../s
 import { clipPlaybackSourceTime, clipSourceTime } from '../shared/speedRamp';
 import { audioRetryDelay } from '../shared/playbackResilience';
 import { recordingIndexForClip } from '../shared/recordings';
+import { layerCoversCanvas } from '../shared/canvasCoverage';
 
 const CUT_TOLERANCE = 1e-4;
 
@@ -706,7 +707,7 @@ export class WebGLCompositor {
         }
       }
 
-      if (this.drawVisualClip(gl, project, clip, playhead, this.sceneFbos[1 - sceneIdx], this.sceneTexs[sceneIdx])) {
+      if (this.drawVisualClip(gl, project, clip, playhead, this.sceneFbos[1 - sceneIdx], this.sceneTexs[sceneIdx], this.sceneFbos[sceneIdx])) {
         sceneIdx = 1 - sceneIdx;
       }
     }
@@ -838,7 +839,8 @@ export class WebGLCompositor {
     clip: Clip,
     playhead: number,
     targetFbo: WebGLFramebuffer,
-    baseTex: WebGLTexture
+    baseTex: WebGLTexture,
+    baseFbo: WebGLFramebuffer
   ): boolean {
     const prog = this.program!;
     gl.useProgram(prog);
@@ -918,8 +920,15 @@ export class WebGLCompositor {
       gl.uniform1i(uIsSolid, 0);
     }
 
+    const offsetX = clip.transform?.x ?? 0;
+    const offsetY = clip.transform?.y ?? 0;
     gl.uniform2f(uScale, aspectScaleX, aspectScaleY);
-    gl.uniform2f(uOffset, clip.transform?.x ?? 0, clip.transform?.y ?? 0);
+    gl.uniform2f(uOffset, offsetX, offsetY);
+    // A fitted clip that leaves even one row/column exposed must composite
+    // over the track below (or black), never over stale pixels from a reused
+    // ping-pong buffer. Only a quad that really spans the canvas can skip
+    // seeding the target from the base.
+    const coversCanvas = layerCoversCanvas(aspectScaleX, aspectScaleY, offsetX, offsetY);
 
     // Baked 32^3 LUT
     const baked = clip.grade && !clip.grade.off ? this.getBakedCube(clip.grade) : null;
@@ -986,6 +995,18 @@ export class WebGLCompositor {
     );
     gl.uniform1f(uSeed, Math.floor(playhead * (project.fps || 30)) * 1.37 + 3.1);
 
+    if (!coversCanvas) {
+      // Fill exposed rows/columns with the layer below (or the cleared black
+      // scene) before drawing the fitted quad. The target ping-pong buffer can
+      // still hold an earlier frame when there are three or more layers.
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, baseFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, targetFbo);
+      gl.blitFramebuffer(
+        0, 0, gl.canvas.width, gl.canvas.height,
+        0, 0, gl.canvas.width, gl.canvas.height,
+        gl.COLOR_BUFFER_BIT, gl.NEAREST
+      );
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
